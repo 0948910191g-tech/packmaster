@@ -1271,6 +1271,12 @@
       return { items, declaredTotalQty, parserWarning, reason: parserWarning ? 'partial-row-parse' : 'positioned-columns' };
     };
 
+    // TikTok may place only the total and an empty repeated table on a second page.
+    // Require the complete known footer-only shape; unexpected text stays reviewable.
+    const isTikTokTotalOnlyContinuation = (fullText, parsedItems, declaredTotalQty) =>
+      Array.isArray(parsedItems) && parsedItems.length === 0 && Number.isFinite(declaredTotalQty) &&
+      /^\s*Qty\s*Total\s*:\s*\d+\s+Order\s*ID\s*:\s*[A-Z0-9]+\s+In\s*transit\s*by\s*:\s*\d{1,2}\/\d{1,2}\/\d{4}\s+\d{1,2}:\d{2}\s+Product\s*Name\s+SKU\s+Seller\s*SKU\s+Qty\s*$/i.test(fullText);
+
     const hasQtyWarning = (items, declaredTotalQty, parserWarning = false) => {
       if (parserWarning) return true;
       if (!Number.isFinite(declaredTotalQty)) return false;
@@ -2326,7 +2332,9 @@
                               existingOrder.parsedItems.push(...parsedItems);
                           }
                           if (Number.isFinite(declaredTotalQty)) existingOrder.declaredTotalQty = declaredTotalQty;
-                          existingOrder.parserWarning = Boolean(existingOrder.parserWarning || parserWarning);
+                          const totalOnlyContinuation = platform === 'TIKTOK' && existingOrder.parsedItems.length > 0 &&
+                              isTikTokTotalOnlyContinuation(fullText, parsedItems, declaredTotalQty);
+                          existingOrder.parserWarning = Boolean(existingOrder.parserWarning || (parserWarning && !totalOnlyContinuation));
 
                           if (!existingOrder.tracking || existingOrder.tracking.startsWith('PAGE-')) {
                               existingOrder.tracking = trackingMatch ? trackingMatch[0] : existingOrder.tracking;
