@@ -26,9 +26,13 @@
     };
   }
 
+  function hasOrderImageSource(order) {
+    return Boolean(order && (order.pdfImage || (order.pdfBlobKey && order.sourcePage)));
+  }
+
   function findOrdersWithoutImage(orders) {
     const rows = Array.isArray(orders) ? orders : [];
-    return rows.filter(order => !order || !order.pdfImage);
+    return rows.filter(order => !hasOrderImageSource(order));
   }
 
   function missingImageMessage(missingOrders) {

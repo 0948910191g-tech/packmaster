@@ -14,6 +14,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="./packmaster-batch.js"></script>
+  <script src="./packmaster-pdf-store.js"></script>
   <script src="./packmaster-batch-transition.js"></script>
   <script src="./packmaster-reprint-snapshot.js"></script>
   <script src="./packmaster-workspace.js"></script>
@@ -135,35 +136,51 @@
       if (entry.refs === 0) thermalImagePromiseCache.delete(pdfImage);
     };
 
+    const pdfStoreApi = window.PackMasterPdfStore || null;
+    const sharedPageImageCache = pdfStoreApi ? pdfStoreApi.createPageImageCache({ maxEntries: 30, maxOpenDocs: 3 }) : null;
+
     const LabelCard = ({ order, isExport = false, thermalMode = true }) => {
-      const [displayImg, setDisplayImg] = useState(order.pdfImage);
+      const [resolvedBaseImg, setResolvedBaseImg] = useState((order && order.pdfImage) || '');
+      const [displayImg, setDisplayImg] = useState((order && order.pdfImage) || '');
       const shouldBakeThermal = Boolean(thermalMode && isExport);
 
       useEffect(() => {
-        if (!order || !order.pdfImage) return;
+        if (!order) { setResolvedBaseImg(''); return; }
+        if (order.pdfImage) { setResolvedBaseImg(order.pdfImage); return; }
+        if (!order.pdfBlobKey || !order.sourcePage || !sharedPageImageCache) { setResolvedBaseImg(''); return; }
+        let cancelled = false;
+        sharedPageImageCache.renderOrderPage(order)
+          .then((url) => { if (!cancelled) setResolvedBaseImg(url || ''); })
+          .catch((err) => { console.warn('On-demand label render failed', err); });
+        return () => { cancelled = true; };
+      }, [order && order.id, order && order.pdfImage, order && order.pdfBlobKey, order && order.sourcePage]);
+
+      useEffect(() => {
+        if (!order || !resolvedBaseImg) return;
         if (!shouldBakeThermal) {
-          setDisplayImg(order.pdfImage);
+          if (resolvedBaseImg) setDisplayImg(resolvedBaseImg);
+          else setDisplayImg(order.pdfImage);
           return;
         }
 
         let cancelled = false;
-        setDisplayImg(order.pdfImage);
-        acquireThermalImage(order.pdfImage)
+        setDisplayImg(resolvedBaseImg);
+        acquireThermalImage(resolvedBaseImg)
           .then((thermalImage) => {
             if (!cancelled) setDisplayImg(thermalImage);
           })
           .catch((error) => {
             console.warn('Thermal preview fallback to original image', error);
-            if (!cancelled) setDisplayImg(order.pdfImage);
+            if (!cancelled) setDisplayImg(resolvedBaseImg);
           });
 
         return () => {
           cancelled = true;
-          releaseThermalImage(order.pdfImage);
+          releaseThermalImage(resolvedBaseImg);
         };
-      }, [order.pdfImage, shouldBakeThermal]);
+      }, [resolvedBaseImg, shouldBakeThermal]);
 
-      if (!order || !order.pdfImage) return null;
+      if (!order || (!resolvedBaseImg && !(order.pdfBlobKey && order.sourcePage))) return null;
 
       const itemCount = order.displayItems ? order.displayItems.length : 0;
       let maxLen = itemCount > 0 ? Math.max(...order.displayItems.map(t => t.length), 0) : 0;
@@ -200,6 +217,22 @@
           )}
         </div>
       );
+    };
+
+    const OrderPreviewImage = ({ order, alt = 'ใบออเดอร์ต้นฉบับ', className = '' }) => {
+      const [src, setSrc] = useState((order && order.pdfImage) || '');
+      useEffect(() => {
+        if (!order) { setSrc(''); return; }
+        if (order.pdfImage) { setSrc(order.pdfImage); return; }
+        if (!order.pdfBlobKey || !order.sourcePage || !sharedPageImageCache) { setSrc(''); return; }
+        let cancelled = false;
+        sharedPageImageCache.renderOrderPage(order)
+          .then((url) => { if (!cancelled) setSrc(url || ''); })
+          .catch((err) => { console.warn('On-demand preview render failed', err); });
+        return () => { cancelled = true; };
+      }, [order && order.id, order && order.pdfImage, order && order.pdfBlobKey, order && order.sourcePage]);
+      if (!src) return <div className="min-h-[200px] flex items-center justify-center p-6 text-center text-xs font-bold text-slate-400">กำลังโหลดภาพใบออเดอร์...</div>;
+      return <img src={src} alt={alt} className={className} />;
     };
 
     const skuMatcherApi = window.PackMasterSkuMatcher;
@@ -446,6 +479,13 @@
         };
       }, [quickMapState.open]);
       const [printScopeMode, setPrintScopeMode] = useState('FULL_BATCH');
+      const [printChunkIndex, setPrintChunkIndex] = useState(0);
+      const [printHydratedOrders, setPrintHydratedOrders] = useState(null);
+      useEffect(() => {
+        setPrintChunkIndex(0);
+        setPrintHydratedOrders(null);
+        if (sharedPageImageCache) sharedPageImageCache.clear();
+      }, [activeBatchId]);
       const [reviewPage, setReviewPage] = useState(1);
       const [reviewPageSize, setReviewPageSize] = useState(12);
       const [skuPage, setSkuPage] = useState(1);
@@ -920,8 +960,9 @@
           showToast('Duplicate checker ไม่พร้อม — อัปโหลดต่อได้ แต่รอบนี้จะไม่มีการตรวจไฟล์ซ้ำ', 'error');
         }
 
-        if (orders.length >= 150) {
-            showToast('อัลบั้มเต็มแล้ว! (สูงสุด 150 ใบ) กรุณาล้างข้อมูลก่อนอัปโหลดใหม่', 'error');
+        const maxBatchPages = (!cloudMode && pdfStoreApi) ? pdfStoreApi.MAX_PDF_BATCH_PAGES : 150;
+        if (orders.length >= maxBatchPages) {
+            showToast(`อัลบั้มเต็มแล้ว! (สูงสุด ${maxBatchPages} ใบ) กรุณาล้างข้อมูลก่อนอัปโหลดใหม่`, 'error');
             return;
         }
 
@@ -954,10 +995,20 @@
               return;
           }
 
-          if (orders.length + totalNewPages > 150) {
-              const overAmount = (orders.length + totalNewPages) - 150;
-              showToast(`อัปโหลดไม่ได้! รวมแล้วเกิน 150 ใบ (เกินมา ${overAmount} ใบ)`, 'error');
+          if (orders.length + totalNewPages > maxBatchPages) {
+              const overAmount = (orders.length + totalNewPages) - maxBatchPages;
+              showToast(`อัปโหลดไม่ได้! รวมแล้วเกิน ${maxBatchPages} ใบ (เกินมา ${overAmount} ใบ)`, 'error');
               return;
+          }
+
+          const useOnDemandBlob = !cloudMode && Boolean(pdfStoreApi);
+          if (useOnDemandBlob) {
+            const totalBytes = pdfManifests.reduce((sum, entry) => sum + (Number(entry.file?.size) || 0), 0);
+            const storageEst = await pdfStoreApi.estimateStorage();
+            if (storageEst && storageEst.available > 0 && totalBytes > 0 && storageEst.available < totalBytes * 2) {
+              showToast('พื้นที่จัดเก็บในเครื่องเหลือน้อย ไม่เพียงพอสำหรับเก็บไฟล์ PDF นี้', 'error');
+              return;
+            }
           }
 
           let allNewOrders = [];
@@ -965,6 +1016,14 @@
 
           for (const { file, numPages } of pdfManifests) {
             let pdf = null;
+            let fileBlobKey = '';
+            if (useOnDemandBlob) {
+              const matchedSource = acceptedSourceFiles.find(entry => entry.name === file.name && entry.size === (Number(file.size) || 0));
+              fileBlobKey = (matchedSource && matchedSource.hash)
+                ? `sha256-${matchedSource.hash}`
+                : `blob-${file.name}-${file.size || 0}-${file.lastModified || 0}`;
+              await pdfStoreApi.savePdfBlob(fileBlobKey, file, { name: file.name, size: file.size });
+            }
             try {
               const arrayBuffer = await file.arrayBuffer();
               pdf = await pdfjs.getDocument({ data: arrayBuffer, isEvalSupported: false }).promise;
@@ -981,15 +1040,28 @@
               const fullText = textContent.items.map(item => item.str).join(' ');
               const positionedItems = toPositionedPdfItems(textContent);
 
-              const viewport = page.getViewport({ scale: 2.5 });
-              const canvas = document.createElement('canvas');
-              const context = canvas.getContext('2d');
-              canvas.height = viewport.height; canvas.width = viewport.width;
-              await page.render({ canvasContext: context, viewport }).promise;
-              const pdfImage = canvas.toDataURL('image/jpeg', 0.9);
-              canvas.width = 1;
-              canvas.height = 1;
+              let renderedPdfImage = '';
+              if (!useOnDemandBlob) {
+                const viewport = page.getViewport({ scale: 2.5 });
+                const canvas = document.createElement('canvas');
+                const context = canvas.getContext('2d');
+                canvas.height = viewport.height; canvas.width = viewport.width;
+                await page.render({ canvasContext: context, viewport }).promise;
+                const pdfImage = canvas.toDataURL('image/jpeg', 0.9);
+                canvas.width = 1;
+                canvas.height = 1;
+                renderedPdfImage = pdfImage;
+              }
+              const pdfImage = renderedPdfImage;
               if (typeof page.cleanup === 'function') page.cleanup();
+              if (useOnDemandBlob && currentPageCount % 25 === 0) {
+                pdfStoreApi.saveImportCheckpoint({
+                  batchId: uploadBatchId,
+                  lastPage: currentPageCount,
+                  totalPages: totalNewPages,
+                  orders: allNewOrders
+                }).catch(() => {});
+              }
 
               let platform = 'SHOPEE';
               if (fullText.match(/Order\s*ID/i) || fullText.match(/In\s*transit/i) || fullText.match(/TikTok/i)) platform = 'TIKTOK';
@@ -1204,6 +1276,7 @@
                               tracking: trackingMatch ? trackingMatch[0] : existingOrder.tracking,
                               parsedItems: [],
                               pdfImage,
+                              pdfBlobKey: (typeof fileBlobKey !== 'undefined' && fileBlobKey) || undefined,
                               sourceFileName: file.name,
                               sourcePage: i,
                               platform,
@@ -1222,6 +1295,7 @@
                   tracking: trackingMatch ? trackingMatch[0] : `PAGE-${i}`,
                   parsedItems: parsedItems,
                   pdfImage,
+                  pdfBlobKey: (typeof fileBlobKey !== 'undefined' && fileBlobKey) || undefined,
                   sourceFileName: file.name,
                   sourcePage: i,
                   platform,
@@ -1303,6 +1377,9 @@
             if (cloudMode && persistence.error) {
               persistence.error.cloudSaveFailed = true;
               throw persistence.error;
+            }
+            if (useOnDemandBlob && persistence.saved) {
+              pdfStoreApi.clearImportCheckpoint(uploadBatchId).catch(() => {});
             }
             if (persistence.error) console.error('Save upload batch failed', persistence.error);
             const batchSaved = persistence.saved;
@@ -1509,10 +1586,25 @@
       const exceptionRows = useMemo(() =>
         exceptionApi ? exceptionApi.buildExceptionRows(MappedOrders) : [],
       [MappedOrders]);
-      const PrintScopedOrders = useMemo(() => printScopeApi
-        ? printScopeApi.selectPrintOrders(MappedOrders, printScopeMode, order => getReviewFlags(order).ready)
-        : (printScopeMode === 'READY_ONLY' ? MappedOrders.filter(order => getReviewFlags(order).ready) : MappedOrders),
-      [MappedOrders, printScopeMode, getReviewFlags]);
+      const printChunks = useMemo(() =>
+        (pdfStoreApi && MappedOrders.length > pdfStoreApi.DEFAULT_PRINT_CHUNK_SIZE)
+          ? pdfStoreApi.buildPrintChunks(MappedOrders.length, pdfStoreApi.DEFAULT_PRINT_CHUNK_SIZE)
+          : [],
+      [MappedOrders.length]);
+
+      const safePrintChunkIndex = printChunks.length > 0
+        ? Math.min(printChunkIndex, printChunks.length - 1)
+        : 'ALL';
+
+      const PrintScopedOrders = useMemo(() => {
+        if (Array.isArray(printHydratedOrders)) return printHydratedOrders;
+        const base = printScopeApi
+          ? printScopeApi.selectPrintOrders(MappedOrders, printScopeMode, order => getReviewFlags(order).ready)
+          : (printScopeMode === 'READY_ONLY' ? MappedOrders.filter(order => getReviewFlags(order).ready) : MappedOrders);
+        return (pdfStoreApi && printChunks.length > 0)
+          ? pdfStoreApi.sliceOrdersForChunk(base, safePrintChunkIndex, pdfStoreApi.DEFAULT_PRINT_CHUNK_SIZE)
+          : base;
+      }, [printHydratedOrders, MappedOrders, printScopeMode, getReviewFlags, printChunks.length, safePrintChunkIndex]);
 
       const filteredExceptionRows = useMemo(() =>
         exceptionApi ? exceptionApi.filterExceptionRows(exceptionRows, exceptionType, exceptionSearch) : exceptionRows,
@@ -2976,9 +3068,14 @@
             showToast('กำลังประมวลผล PDF อยู่ — รอให้เสร็จก่อนพิมพ์', 'error');
             return;
           }
-          const scopedOrders = printScopeApi
+          const baseScopedOrders = printScopeApi
             ? printScopeApi.selectPrintOrders(MappedOrders, mode, order => getReviewFlags(order).ready)
             : (mode === 'READY_ONLY' ? MappedOrders.filter(order => getReviewFlags(order).ready) : MappedOrders);
+          const hasPdfStore = typeof pdfStoreApi !== 'undefined' && pdfStoreApi;
+          const activeChunkIdx = typeof safePrintChunkIndex !== 'undefined' ? safePrintChunkIndex : 0;
+          const scopedOrders = (hasPdfStore && baseScopedOrders.length > pdfStoreApi.DEFAULT_PRINT_CHUNK_SIZE)
+            ? pdfStoreApi.sliceOrdersForChunk(baseScopedOrders, activeChunkIdx, pdfStoreApi.DEFAULT_PRINT_CHUNK_SIZE)
+            : baseScopedOrders;
           if (scopedOrders.length === 0) {
             showToast('ไม่มีรายการพร้อมพิมพ์ใน Scope นี้', 'error');
             return;
@@ -2987,6 +3084,23 @@
           if (missingImages.length > 0) {
             showToast(printFlowApi.missingImageMessage(missingImages), 'error');
             return;
+          }
+          // Hydrate on-demand PDF images only for this chunk (<= 100 pages) so RAM stays bounded.
+          const hasPageCache = typeof sharedPageImageCache !== 'undefined' && sharedPageImageCache;
+          const needsHydration = scopedOrders.some(ord => !ord.pdfImage);
+          let hydratedSlice = scopedOrders;
+          if (needsHydration && hasPageCache) {
+            hydratedSlice = [];
+            for (let i = 0; i < scopedOrders.length; i++) {
+              const ord = scopedOrders[i];
+              if (ord.pdfImage) {
+                hydratedSlice.push(ord);
+              } else {
+                const imgUrl = await sharedPageImageCache.renderOrderPage(ord);
+                hydratedSlice.push({ ...ord, pdfImage: imgUrl });
+              }
+              if ((i + 1) % 10 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+            }
           }
           // Reprinting an already completed Batch: validate its saved history before printing, and do not ask again.
           const reprintingCompleted = mode === 'FULL_BATCH' && Boolean(activeBatch && activeBatch.printedAt);
@@ -3011,12 +3125,13 @@
           }
 
           // A failure left by an earlier attempt must not fail this one before its images re-render.
-          scopedOrders.forEach(order => thermalFailedImages.delete(order.pdfImage));
+          hydratedSlice.forEach(order => thermalFailedImages.delete(order.pdfImage));
+          if (typeof setPrintHydratedOrders === 'function') setPrintHydratedOrders(hydratedSlice);
           setPrintScopeMode(mode);
           setPrintRenderActive(true);
           try {
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-            await waitForPrintRender(document.querySelector('.print-area'), scopedOrders, thermalMode);
+            await waitForPrintRender(document.querySelector('.print-area'), hydratedSlice, thermalMode);
             // The printed status is written only after the print dialog closes (cancel included) and the operator confirms.
             await printFlowApi.waitForPrintDialogClose(window);
             if (mode === 'FULL_BATCH' && !reprintingCompleted) {
@@ -3032,6 +3147,7 @@
             showToast(err.message || 'เตรียมหน้าพิมพ์ไม่สำเร็จ', 'error');
           } finally {
             setPrintRenderActive(false);
+            if (typeof setPrintHydratedOrders === 'function') setPrintHydratedOrders(null);
           }
         } finally {
           printFlightRef.current.finish();
@@ -3658,13 +3774,20 @@
 
       const renderLabelsPdf = async (mode = 'FULL_BATCH') => {
         const ordersToExport = printScopeApi
-          ? printScopeApi.selectPrintOrders(MappedOrders, mode, order => getReviewFlags(order).ready)
+          ? (() => {
+              const scoped = printScopeApi.selectPrintOrders(MappedOrders, mode, order => getReviewFlags(order).ready);
+              const hasPdfStore = typeof pdfStoreApi !== 'undefined' && pdfStoreApi;
+              const activeChunkIdx = typeof safePrintChunkIndex !== 'undefined' ? safePrintChunkIndex : 0;
+              return (hasPdfStore && scoped.length > pdfStoreApi.DEFAULT_PRINT_CHUNK_SIZE)
+                ? pdfStoreApi.sliceOrdersForChunk(scoped, activeChunkIdx, pdfStoreApi.DEFAULT_PRINT_CHUNK_SIZE)
+                : scoped;
+            })()
           : (mode === 'READY_ONLY' ? MappedOrders.filter(order => getReviewFlags(order).ready) : MappedOrders);
         if (ordersToExport.length === 0) {
           showToast('ไม่มีรายการพร้อมสำหรับ Save PDF ใน Scope นี้', 'error');
           return;
         }
-        ordersToExport.forEach(order => thermalFailedImages.delete(order.pdfImage));
+        ordersToExport.forEach(order => order.pdfImage && thermalFailedImages.delete(order.pdfImage));
         setExportStatus({ active: true, current: 0, total: ordersToExport.length });
 
         await new Promise(resolve => setTimeout(resolve, 100));
@@ -3675,9 +3798,12 @@
 
           const pdf = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: [100, 150] });
           let exportedPages = 0;
+          const hasPageCache = typeof sharedPageImageCache !== 'undefined' && sharedPageImageCache;
 
           for (let i = 0; i < ordersToExport.length; i++) {
-            const order = ordersToExport[i];
+            const rawOrder = ordersToExport[i];
+            const resolvedImg = rawOrder.pdfImage || (hasPageCache ? await sharedPageImageCache.renderOrderPage(rawOrder) : '');
+            const order = resolvedImg && !rawOrder.pdfImage ? { ...rawOrder, pdfImage: resolvedImg } : rawOrder;
             setExportStatus(prev => ({ ...prev, current: i + 1 }));
 
             setExportRenderOrder(order);
@@ -3697,6 +3823,7 @@
             canvas.width = 1;
             canvas.height = 1;
             exportedPages++;
+            if (exportedPages % 5 === 0) await new Promise(resolve => setTimeout(resolve, 0));
           }
 
           if (exportedPages !== ordersToExport.length) {
@@ -4119,7 +4246,7 @@
                 <div className="mt-3 rounded-xl border border-blue-100 bg-blue-50/55 p-3 text-xs font-bold text-blue-900">
                   Order: {manualItemsState.order.tracking || manualItemsState.order.orderId || 'ไม่มีเลข'} • Source: {manualItemsState.order.sourceFileName || '-'}{manualItemsState.order.sourcePage ? ` • หน้า ${manualItemsState.order.sourcePage}` : ''}
                 </div>
-                {manualItemsState.order.pdfImage && <img src={manualItemsState.order.pdfImage} alt="ใบออเดอร์ต้นฉบับ" className="mt-3 max-h-64 w-auto mx-auto rounded-lg border border-slate-200 bg-white" />}
+                {(manualItemsState.order.pdfImage || manualItemsState.order.pdfBlobKey) && <OrderPreviewImage order={manualItemsState.order} alt="ใบออเดอร์ต้นฉบับ" className="mt-3 max-h-64 w-auto mx-auto rounded-lg border border-slate-200 bg-white" />}
                 {manualSummary && manualSummary.declaredTotalQty !== null && (
                   <div data-pm-manual-qty-summary className={`mt-3 rounded-xl border p-3 text-xs font-black ${manualSummary.mismatch ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>
                     ยอดรวมในใบ {manualSummary.declaredTotalQty} ชิ้น • รวม Qty ที่กรอก {manualSummary.total} ชิ้น{manualSummary.complete ? '' : ' (ยังกรอกไม่ครบ)'}
@@ -4173,7 +4300,7 @@
                 <div className="mt-4 grid lg:grid-cols-[minmax(0,1.05fr)_minmax(380px,.95fr)] gap-4">
                   <div data-pm-review-original-pdf className="min-w-0 rounded-2xl border border-slate-200 bg-slate-100 overflow-hidden">
                     <div className="px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-3"><div><div className="text-[9px] font-black uppercase tracking-[.12em] text-slate-400">ใบต้นฉบับ</div><div className="text-xs font-black text-slate-800 mt-0.5">{quickMapState.row?.order?.sourceFileName || 'PDF ต้นทาง'}{quickMapState.row?.order?.sourcePage ? ` • หน้า ${quickMapState.row.order.sourcePage}` : ''}</div></div><span className="text-[10px] font-bold text-blue-600">ภาพก่อน PackMaster เขียนทับ</span></div>
-                    {quickMapState.row?.order?.pdfImage ? <div className="max-h-[72vh] overflow-auto p-3"><img src={quickMapState.row.order.pdfImage} alt="ใบออเดอร์ต้นฉบับ" className="w-full h-auto rounded-xl shadow-sm bg-white" /></div> : <div className="min-h-[320px] flex items-center justify-center p-6 text-center text-xs font-bold text-slate-400">ไม่มีภาพ PDF ต้นฉบับใน Order นี้</div>}
+                    {(quickMapState.row?.order?.pdfImage || quickMapState.row?.order?.pdfBlobKey) ? <div className="max-h-[72vh] overflow-auto p-3"><OrderPreviewImage order={quickMapState.row.order} alt="ใบออเดอร์ต้นฉบับ" className="w-full h-auto rounded-xl shadow-sm bg-white" /></div> : <div className="min-h-[320px] flex items-center justify-center p-6 text-center text-xs font-bold text-slate-400">ไม่มีภาพ PDF ต้นฉบับใน Order นี้</div>}
                   </div>
                   <div className="min-w-0 max-h-[76vh] overflow-y-auto pr-1">
                     <div className="rounded-xl border border-blue-100 bg-blue-50/55 p-3"><div className="text-[9px] uppercase tracking-[.12em] font-black text-blue-500">Order</div><div className="mt-1 font-mono text-xs font-black text-blue-950 break-all">{quickMapState.row?.order?.tracking || quickMapState.row?.order?.orderId || 'Exception'}</div><div data-pm-source-reference className="mt-2 text-[10px] font-bold text-blue-700/70">Source: {quickMapState.row?.order?.sourceFileName || '-'}{quickMapState.row?.order?.sourcePage ? ` • หน้า ${quickMapState.row.order.sourcePage}` : ''}</div></div>
@@ -4516,7 +4643,7 @@
                         <div className="space-y-4">
                           <div className="pm-card p-5">
                             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
-                              <div><div className="pm-eyebrow">Active Batch</div><div className="flex items-center gap-2 mt-1"><div className="text-lg font-black text-slate-900">{activeBatch?.name || 'Active Batch'}</div>{activeBatch && (() => { const ui = getBatchStatusUi(getEffectiveBatchStatus(activeBatch)); return <span className={`px-2 py-1 rounded-full border text-[9px] font-black ${ui.className}`}>{ui.label}</span>; })()}</div><div className="text-xs font-semibold text-slate-400 mt-1">สูงสุดรวม 150 ใบต่อ Batch • Duplicate Guard ทำงานอัตโนมัติ</div></div>
+                              <div><div className="pm-eyebrow">Active Batch</div><div className="flex items-center gap-2 mt-1"><div className="text-lg font-black text-slate-900">{activeBatch?.name || 'Active Batch'}</div>{activeBatch && (() => { const ui = getBatchStatusUi(getEffectiveBatchStatus(activeBatch)); return <span className={`px-2 py-1 rounded-full border text-[9px] font-black ${ui.className}`}>{ui.label}</span>; })()}</div><div className="text-xs font-semibold text-slate-400 mt-1">{cloudMode ? 'สูงสุดรวม 150 ใบต่อ Batch' : 'รองรับสูงสุด 1,000 ใบต่อ Batch (พิมพ์ชุดละ 100 ใบ)'} • Duplicate Guard ทำงานอัตโนมัติ</div></div>
                               {orders.length > 0 && <button onClick={() => navigateView('review')} className="pm-primary-btn">รีวิว & พิมพ์ <PMIcon name="arrow-right" /></button>}
                             </div>
 
@@ -4589,7 +4716,7 @@
                       <div className="pm-page-actions">
                         <button onClick={()=>setThermalMode(!thermalMode)} className={`pm-secondary-btn ${thermalMode?'!border-emerald-200 !text-emerald-700':''}`}><PMIcon name="printer"/> Thermal {thermalMode?'ON':'OFF'}</button>
                         <button onClick={handleClearActiveBatch} disabled={orders.length===0 || loadingStatus.active} className="pm-ghost-btn"><PMIcon name="refresh"/> ล้างออเดอร์</button>
-                        <button data-pm-action="save-pdf" onClick={()=>handleExportPDF('FULL_BATCH')} disabled={exportStatus.active || printBusy || orders.length === 0} className="pm-secondary-btn"><PMIcon name="download"/> Save PDF</button><button data-pm-action="print" onClick={()=>handlePrint('FULL_BATCH')} disabled={orders.length === 0 || printBusy || exportStatus.active} className="pm-primary-btn"><PMIcon name="printer"/> พิมพ์</button>
+                        {printChunks.length > 0 && <select aria-label="เลือกชุดหน้าสำหรับพิมพ์" value={safePrintChunkIndex} onChange={(e)=>setPrintChunkIndex(Number(e.target.value))} className="pm-input !w-auto !py-2 !px-3 text-xs font-black">{printChunks.map(c => <option key={c.index} value={c.index}>{c.label}</option>)}</select>}<button data-pm-action="save-pdf" onClick={()=>handleExportPDF('FULL_BATCH')} disabled={exportStatus.active || printBusy || orders.length === 0} className="pm-secondary-btn"><PMIcon name="download"/> Save PDF</button><button data-pm-action="print" onClick={()=>handlePrint('FULL_BATCH')} disabled={orders.length === 0 || printBusy || exportStatus.active} className="pm-primary-btn"><PMIcon name="printer"/> พิมพ์</button>
                       </div>
                     </div>
 
@@ -4647,7 +4774,7 @@
                     )}
 
                     {ReviewDisplayOrders.length>0&&<div className="pm-pagination mt-4"><div className="text-[11px] font-bold text-slate-400">หน้า {reviewPage} / {reviewDisplayPageCount} • แสดง {visibleReviewDisplayOrders.length} รายการ</div><div className="flex items-center gap-2"><select value={reviewPageSize} onChange={(e)=>{setReviewPageSize(Number(e.target.value));setReviewPage(1);}} className="pm-select !py-1.5"><option value="12">12/หน้า</option><option value="24">24/หน้า</option><option value="48">48/หน้า</option></select><button disabled={reviewPage<=1} onClick={()=>setReviewPage(p=>Math.max(1,p-1))} className="pm-page-btn">‹</button><button disabled={reviewPage>=reviewDisplayPageCount} onClick={()=>setReviewPage(p=>Math.min(reviewDisplayPageCount,p+1))} className="pm-page-btn">›</button></div></div>}
-                    {orders.length>0&&<div data-pm-review-action-dock className="pm-review-action-wrap no-print"><div data-pm-review-action-bar className="pm-review-action-bar"><div className="min-w-0"><div className="text-sm font-black text-slate-900">Batch ทั้งหมด {reviewSummary.total} รายการ</div><div className="text-[10px] font-semibold text-slate-400 mt-0.5">{exceptionRows.length>0?`มี ${exceptionRows.length} รายการสำหรับตรวจเพิ่มเติม • ไม่บล็อกการพิมพ์`:'ไม่มีรายการต้องตรวจ'} • พิมพ์ทั้ง Batch ครั้งแรกจะถามยืนยันก่อนตั้งสถานะพิมพ์แล้ว (พิมพ์เฉพาะที่พร้อมและการพิมพ์ซ้ำไม่ตั้งสถานะ) • Save PDF ส่งออกไฟล์ PDF เท่านั้น ไม่ตั้งสถานะพิมพ์แล้ว • ระบบไม่ยืนยันว่ากระดาษออกจากเครื่องพิมพ์จริง</div></div><div className="flex flex-wrap gap-2">{exceptionRows.length>0&&<button onClick={openExceptionMode} className="pm-secondary-btn"><PMIcon name="alert"/> ตรวจ {exceptionRows.length} รายการ</button>}<button onClick={()=>handleExportPDF('FULL_BATCH')} disabled={exportStatus.active||printBusy||orders.length===0} className="pm-secondary-btn"><PMIcon name="download"/> Save PDF</button><button data-pm-action="print-ready" onClick={()=>handlePrint('READY_ONLY')} disabled={orders.length===0||exportStatus.active||printBusy||reviewSummary.ready===0} className="pm-secondary-btn"><PMIcon name="printer"/> พิมพ์เฉพาะที่พร้อม {reviewSummary.ready} ใบ</button><button onClick={()=>handlePrint('FULL_BATCH')} disabled={orders.length===0||exportStatus.active||printBusy} className="pm-primary-btn"><PMIcon name="printer"/> พิมพ์ {reviewSummary.total} ใบ</button></div></div></div>}
+                    {orders.length>0&&<div data-pm-review-action-dock className="pm-review-action-wrap no-print"><div data-pm-review-action-bar className="pm-review-action-bar"><div className="min-w-0"><div className="text-sm font-black text-slate-900">Batch ทั้งหมด {reviewSummary.total} รายการ</div><div className="text-[10px] font-semibold text-slate-400 mt-0.5">{exceptionRows.length>0?`มี ${exceptionRows.length} รายการสำหรับตรวจเพิ่มเติม • ไม่บล็อกการพิมพ์`:'ไม่มีรายการต้องตรวจ'} • พิมพ์ทั้ง Batch ครั้งแรกจะถามยืนยันก่อนตั้งสถานะพิมพ์แล้ว (พิมพ์เฉพาะที่พร้อมและการพิมพ์ซ้ำไม่ตั้งสถานะ) • Save PDF ส่งออกไฟล์ PDF เท่านั้น ไม่ตั้งสถานะพิมพ์แล้ว • ระบบไม่ยืนยันว่ากระดาษออกจากเครื่องพิมพ์จริง</div></div><div className="flex flex-wrap gap-2 items-center">{printChunks.length>0&&<select aria-label="เลือกชุดหน้าสำหรับพิมพ์" value={safePrintChunkIndex} onChange={(e)=>setPrintChunkIndex(Number(e.target.value))} className="pm-input !w-auto !py-2 !px-3 text-xs font-black">{printChunks.map(c=><option key={c.index} value={c.index}>{c.label}</option>)}</select>}{exceptionRows.length>0&&<button onClick={openExceptionMode} className="pm-secondary-btn"><PMIcon name="alert"/> ตรวจ {exceptionRows.length} รายการ</button>}<button onClick={()=>handleExportPDF('FULL_BATCH')} disabled={exportStatus.active||printBusy||orders.length===0} className="pm-secondary-btn"><PMIcon name="download"/> Save PDF</button><button data-pm-action="print-ready" onClick={()=>handlePrint('READY_ONLY')} disabled={orders.length===0||exportStatus.active||printBusy||reviewSummary.ready===0} className="pm-secondary-btn"><PMIcon name="printer"/> พิมพ์เฉพาะที่พร้อม {reviewSummary.ready} ใบ</button><button onClick={()=>handlePrint('FULL_BATCH')} disabled={orders.length===0||exportStatus.active||printBusy} className="pm-primary-btn"><PMIcon name="printer"/> พิมพ์ {reviewSummary.total} ใบ</button></div></div></div>}
                   </section>
                 )}
 
