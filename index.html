@@ -2312,10 +2312,11 @@
           const latest = rereadLocalNamingState();
           const index = registryIdentityApi.buildIndex(latest.store, marketplaceRegistryApi);
           const evidence = registryIdentityApi.resolve(index, order.platform, item);
-          const existingMatch = registryMatcherApi.match(index, order.platform, item, latest.assignments, registryIdentityApi);
-          if (existingMatch.status === 'matched' || existingMatch.status === 'ambiguous') throw new Error('รายการนี้มีชื่อหรือข้อมูลขัดแย้งอยู่แล้ว กรุณาตรวจทะเบียนเดิมก่อนสร้าง');
-          if (evidence.status !== 'not_found') throw new Error('พบหรือไม่สามารถแยกสินค้าในทะเบียนได้ชัดเจน กรุณาเลือกทะเบียนเดิมและตรวจใบจริง');
           const sku = registryIdentityApi.extractSellerSku(order.platform, item) || '';
+          const existingMatch = registryMatcherApi.match(index, order.platform, item, latest.assignments, registryIdentityApi);
+          const hasBrandNewSellerSku = Boolean(sku && evidence.status === 'not_found');
+          if (existingMatch.status === 'matched' || (existingMatch.status === 'ambiguous' && !hasBrandNewSellerSku)) throw new Error('รายการนี้มีชื่อหรือข้อมูลขัดแย้งอยู่แล้ว กรุณาตรวจทะเบียนเดิมก่อนสร้าง');
+          if (evidence.status !== 'not_found') throw new Error('พบหรือไม่สามารถแยกสินค้าในทะเบียนได้ชัดเจน กรุณาเลือกทะเบียนเดิมและตรวจใบจริง');
           if (!window.confirm(`สร้างสินค้า Local จากรายการที่เลือก?\n\nสินค้า: ${pair[0]}\nตัวเลือก: ${pair[1] || '(ไม่มีตัวเลือกในใบ)'}\nSeller SKU: ${sku || '(ไม่มี)'}\nชื่อในคลัง: ${name}\n\nรายการในอนาคตต้องมีข้อความและตัวเลือกตรงกัน`)) return;
           // The confirm dialog blocks, so another tab may have written in the meantime: re-check.
           rereadLocalNamingState({ assignments: latest.assignments, registry: latest.store,
