@@ -14,7 +14,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="./packmaster-batch.js"></script>
-  <script src="./packmaster-pdf-store.js"></script>
+  <script src="./packmaster-pdf-store.js?v=1000p"></script>
   <script src="./packmaster-batch-transition.js"></script>
   <script src="./packmaster-reprint-snapshot.js"></script>
   <script src="./packmaster-workspace.js"></script>
@@ -3080,20 +3080,15 @@
             showToast('ไม่มีรายการพร้อมพิมพ์ใน Scope นี้', 'error');
             return;
           }
-          const missingImages = printFlowApi.findOrdersWithoutImage(scopedOrders);
-          if (missingImages.length > 0) {
-            showToast(printFlowApi.missingImageMessage(missingImages), 'error');
-            return;
-          }
-          // Hydrate on-demand PDF images only for this chunk (<= 100 pages) so RAM stays bounded.
+          // Hydrate on-demand PDF images only for this chunk (<= 100 pages) before checking missing images.
           const hasPageCache = typeof sharedPageImageCache !== 'undefined' && sharedPageImageCache;
-          const needsHydration = scopedOrders.some(ord => !ord.pdfImage);
+          const needsHydration = scopedOrders.some(ord => !ord.pdfImage && ord.pdfBlobKey && ord.sourcePage);
           let hydratedSlice = scopedOrders;
           if (needsHydration && hasPageCache) {
             hydratedSlice = [];
             for (let i = 0; i < scopedOrders.length; i++) {
               const ord = scopedOrders[i];
-              if (ord.pdfImage) {
+              if (ord.pdfImage || !(ord.pdfBlobKey && ord.sourcePage)) {
                 hydratedSlice.push(ord);
               } else {
                 const imgUrl = await sharedPageImageCache.renderOrderPage(ord);
@@ -3101,6 +3096,11 @@
               }
               if ((i + 1) % 10 === 0) await new Promise(resolve => setTimeout(resolve, 0));
             }
+          }
+          const missingImages = printFlowApi.findOrdersWithoutImage(hydratedSlice);
+          if (missingImages.length > 0) {
+            showToast(printFlowApi.missingImageMessage(missingImages), 'error');
+            return;
           }
           // Reprinting an already completed Batch: validate its saved history before printing, and do not ask again.
           const reprintingCompleted = mode === 'FULL_BATCH' && Boolean(activeBatch && activeBatch.printedAt);
