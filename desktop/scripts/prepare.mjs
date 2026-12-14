@@ -25,6 +25,7 @@ for (const file of fs.readdirSync(repo)) {
     copyFile(path.join(repo, file), path.join(output, file));
   }
 }
+copyFile(path.join(repo, 'packmaster.css'), path.join(output, 'packmaster.css'));
 copyFile(path.join(repo, 'registry-sync.html'), path.join(output, 'registry-sync.html'));
 
 const vendorFiles = new Map([

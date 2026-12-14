@@ -19,34 +19,26 @@ import {
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const html = fs.readFileSync(path.join(here, '..', 'index.html'), 'utf8');
-const helperStart = html.indexOf('const normalizeMatchText');
-const helperEnd = html.indexOf('const waitForLabelRender');
-assert.ok(helperStart >= 0 && helperEnd > helperStart, 'Smart Matcher helper block is missing from index.html');
-
-const helperSource = `${html.slice(helperStart, helperEnd)}\n` + `
-globalThis.__packmasterSmart = {
-  normalizeMatchText,
-  extractPackTokens,
-  scoreSkuRule,
-  matchSkuRule,
-  parseExplicitTotalQty,
-  parseTikTokPositionedItems,
-  parseShopeePositionedItems: typeof parseShopeePositionedItems === 'function' ? parseShopeePositionedItems : null,
-  hasQtyWarning,
-  getAggregatedShortName
-};`;
-const context = { window: { PackMasterSkuNormalization: require('../packmaster-sku-normalization.js') } };
-vm.createContext(context);
-vm.runInContext(helperSource, context);
+const skuMatcher = require('../packmaster-sku-matcher.js');
+const pdfParser = require('../packmaster-pdf-parser.js');
 const {
   normalizeMatchText,
   matchSkuRule,
+  getAggregatedShortName
+} = skuMatcher;
+const {
   parseExplicitTotalQty,
   parseTikTokPositionedItems,
   parseShopeePositionedItems,
-  hasQtyWarning,
-  getAggregatedShortName
-} = context.__packmasterSmart;
+  hasQtyWarning
+} = pdfParser;
+
+const normPos = html.indexOf('<script src="./packmaster-sku-normalization.js"></script>');
+const matcherPos = html.indexOf('<script src="./packmaster-sku-matcher.js"></script>');
+const parserPos = html.indexOf('<script src="./packmaster-pdf-parser.js"></script>');
+const appPos = html.indexOf('<script type="text/babel">');
+assert.ok(normPos >= 0 && matcherPos > normPos && parserPos > matcherPos && appPos > parserPos,
+  'index.html must load sku-normalization, sku-matcher, and pdf-parser before the app script');
 
 assert.equal(normalizeMatchText('ฮากุเบบี้-ยกลัง36ห\uF70Aอ'), normalizeMatchText('ฮากุเบบี้-ยกลัง36ห่อ'));
 
@@ -237,5 +229,56 @@ assert.equal(parseExplicitTotalQty('Qty Total: 3 Order ID: X', 'TIKTOK'), 3);
 
 assert.equal(getAggregatedShortName('Hoya V2 ฮากุ 1 ลัง', 2), 'Hoya V2 ฮากุ 2 ลัง');
 assert.equal(getAggregatedShortName('95 1 1', 2), '95 1 2');
+
+assert.deepEqual(
+  skuMatcher.sanitizeSkuRule({ keyword: '  HOYA V2  ', shortName: '  V2  ' }, 'fallback-1'),
+  { id: 'fallback-1', keyword: 'HOYA V2', shortName: 'V2' }
+);
+assert.equal(skuMatcher.sanitizeSkuRule({ keyword: '   ', shortName: 'x' }, 'fallback-2'), null);
+assert.deepEqual(
+  pdfParser.toPositionedPdfItems({
+    items: [
+      { str: '  HOYA  ', transform: [1, 0, 0, 1, 12, 34] },
+      { str: '   ', transform: [1, 0, 0, 1, 15, 34] }
+    ]
+  }),
+  [{ text: 'HOYA', x: 12, y: 34, index: 0 }]
+);
+
+// Verify UMD browser/file:// loading order and explicit dependency checks without CommonJS.
+const browserContext = {};
+vm.createContext(browserContext);
+browserContext.globalThis = browserContext;
+browserContext.window = browserContext;
+for (const file of ['packmaster-sku-normalization.js', 'packmaster-sku-matcher.js', 'packmaster-pdf-parser.js']) {
+  vm.runInContext(fs.readFileSync(path.join(here, '..', file), 'utf8'), browserContext);
+}
+assert.equal(typeof browserContext.PackMasterSkuMatcher.matchSkuRule, 'function');
+assert.equal(typeof browserContext.PackMasterPdfParser.parseTikTokPositionedItems, 'function');
+assert.equal(
+  browserContext.PackMasterSkuMatcher.matchSkuRule('HOYA V2 5 ห่อ', [modelRule]).rule?.shortName,
+  'HOYA V2'
+);
+assert.equal(
+  browserContext.PackMasterPdfParser.parseTikTokPositionedItems(tikTokGroupedHeader, 1).items[0].sellerSku,
+  groupedTikTok.items[0].sellerSku
+);
+
+const missingDepContext = {};
+vm.createContext(missingDepContext);
+missingDepContext.globalThis = missingDepContext;
+assert.throws(
+  () => vm.runInContext(fs.readFileSync(path.join(here, '..', 'packmaster-pdf-parser.js'), 'utf8'), missingDepContext),
+  /PackMasterSkuNormalization module with cleanPdfSellerSku is required/
+);
+
+const missingMatcherContext = {};
+vm.createContext(missingMatcherContext);
+missingMatcherContext.globalThis = missingMatcherContext;
+vm.runInContext(fs.readFileSync(path.join(here, '..', 'packmaster-sku-normalization.js'), 'utf8'), missingMatcherContext);
+assert.throws(
+  () => vm.runInContext(fs.readFileSync(path.join(here, '..', 'packmaster-pdf-parser.js'), 'utf8'), missingMatcherContext),
+  /PackMasterSkuMatcher module with normalizeMatchText is required/
+);
 
 console.log('PackMaster smart matcher regression tests passed');

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -73,10 +74,49 @@ test('desktop build is isolated from GitHub Pages and targets Windows installer'
   assert.ok(!packageConfig.build.files.includes('**/*'));
 });
 
-test('prepared desktop page uses bundled scripts and offline PDF worker', t => {
-  const htmlFile = path.join(repo, 'desktop', 'app', 'index.html');
-  if (!existsSync(htmlFile)) return t.skip('Run npm run desktop:prepare first');
+const REQUIRED_PREPARED_VENDOR_FILES = [
+  'react.production.min.js',
+  'react-dom.production.min.js',
+  'babel.min.js',
+  'pdf.min.js',
+  'pdf.worker.min.js',
+  'html2canvas.min.js',
+  'jspdf.umd.min.js',
+  'tailwind.css'
+];
+
+function isCiEnvironment(env = process.env) {
+  return Boolean(env && env.CI && !['0', 'false'].includes(String(env.CI).trim().toLowerCase()));
+}
+
+function verifyPreparedDesktopAssets(appDir, { repoDir = repo, ci = isCiEnvironment(), skip } = {}) {
+  const htmlFile = path.join(appDir, 'index.html');
+  if (!existsSync(htmlFile)) {
+    if (ci) {
+      assert.fail('Prepared desktop assets are missing in CI; run npm run desktop:prepare before tests: ' + htmlFile);
+    }
+    if (typeof skip === 'function') {
+      skip('Run npm run desktop:prepare first');
+      return false;
+    }
+    assert.fail('Prepared desktop assets are missing: ' + htmlFile);
+  }
+  const requiredRelPaths = [
+    'registry-sync.html',
+    ...REQUIRED_PREPARED_VENDOR_FILES.map(file => path.join('vendor', file))
+  ];
   const html = readFileSync(htmlFile, 'utf8');
+  for (const [, file] of html.matchAll(/<script\b[^>]*\bsrc=["']\.\/([^"']+\.js)["']/g)) {
+    requiredRelPaths.push(file);
+  }
+  for (const relPath of requiredRelPaths) {
+    const target = path.join(appDir, relPath);
+    assert.ok(existsSync(target), 'missing prepared desktop asset: ' + relPath);
+  }
+  if (repoDir) {
+    const styles = readFileSync(path.join(repoDir, 'packmaster.css'));
+    assert.ok(styles.equals(readFileSync(path.join(appDir, 'packmaster.css'))), 'stale Desktop stylesheet');
+  }
   for (const needle of [
     './vendor/react.production.min.js',
     './vendor/react-dom.production.min.js',
@@ -86,6 +126,7 @@ test('prepared desktop page uses bundled scripts and offline PDF worker', t => {
     './vendor/html2canvas.min.js',
     './vendor/jspdf.umd.min.js',
     './vendor/tailwind.css',
+    './packmaster.css',
     'Content-Security-Policy'
   ]) assert.ok(html.includes(needle), 'missing bundled asset: ' + needle);
   for (const url of [
@@ -95,6 +136,67 @@ test('prepared desktop page uses bundled scripts and offline PDF worker', t => {
     'https://cdnjs.cloudflare.com'
   ]) assert.ok(!html.includes(url), 'remote asset found: ' + url);
   assert.ok(!html.includes('tailwind.config ='), 'Tailwind browser compiler was not removed');
+  return true;
+}
+
+test('prepared desktop page uses bundled scripts and offline PDF worker', t => {
+  verifyPreparedDesktopAssets(path.join(repo, 'desktop', 'app'), {
+    repoDir: repo,
+    ci: isCiEnvironment(),
+    skip: message => t.skip(message)
+  });
+});
+
+test('missing prepared desktop assets are a hard failure in CI and skip only outside CI', () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'packmaster-prepared-check-'));
+  try {
+    const missingAppDir = path.join(tmp, 'missing-app');
+    assert.throws(
+      () => verifyPreparedDesktopAssets(missingAppDir, {
+        repoDir: null,
+        ci: true,
+        skip() { throw new Error('CI must not skip missing prepared assets'); }
+      }),
+      /Prepared desktop assets are missing in CI/
+    );
+
+    const partialAppDir = path.join(tmp, 'partial-app');
+    mkdirSync(path.join(partialAppDir, 'vendor'), { recursive: true });
+    writeFileSync(path.join(partialAppDir, 'index.html'), '<html></html>', 'utf8');
+    writeFileSync(path.join(partialAppDir, 'registry-sync.html'), '<html></html>', 'utf8');
+    for (const file of REQUIRED_PREPARED_VENDOR_FILES.slice(0, -1)) {
+      writeFileSync(path.join(partialAppDir, 'vendor', file), '', 'utf8');
+    }
+    assert.throws(
+      () => verifyPreparedDesktopAssets(partialAppDir, {
+        repoDir: null,
+        ci: true,
+        skip() { throw new Error('CI must not skip incomplete prepared assets'); }
+      }),
+      /missing prepared desktop asset: vendor[\\/]tailwind\.css/
+    );
+
+    let skippedMessage = null;
+    const ok = verifyPreparedDesktopAssets(missingAppDir, {
+      repoDir: null,
+      ci: false,
+      skip(message) { skippedMessage = message; }
+    });
+    assert.equal(ok, false);
+    assert.equal(skippedMessage, 'Run npm run desktop:prepare first');
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('GitHub regression workflow installs dependencies and prepares desktop assets before tests', () => {
+  const workflow = readFileSync(path.join(repo, '.github', 'workflows', 'apply-smart-matcher.yml'), 'utf8');
+  const npmCiIndex = workflow.indexOf('npm ci');
+  const prepareIndex = workflow.indexOf('npm run desktop:prepare');
+  const testsIndex = workflow.indexOf('node --test tests/*.test.mjs');
+  assert.ok(npmCiIndex >= 0, 'regression workflow must run npm ci');
+  assert.ok(prepareIndex > npmCiIndex, 'regression workflow must run npm run desktop:prepare after npm ci');
+  assert.ok(testsIndex > prepareIndex, 'regression workflow must run tests after npm run desktop:prepare');
 });
 
 test('desktop preparation excludes real registry baselines and explains separate web data', () => {

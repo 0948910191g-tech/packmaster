@@ -1,42 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import vm from 'node:vm';
-import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 
 // Characterization tests for quantity-label multiplication on pack slips.
-// These lock the CURRENT behaviour of getAggregatedShortName in index.html.
-// They must not be "fixed" by changing index.html; if they fail, the
+// These lock the CURRENT behaviour of getAggregatedShortName in packmaster-sku-matcher.js.
+// They must not be "fixed" by changing the module; if they fail, the
 // multiplication behaviour has changed and that change needs review.
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const workspaceRoot = path.resolve(__dirname, '..');
-const html = fs.readFileSync(path.join(workspaceRoot, 'index.html'), 'utf8');
-
-function loadAggregatedShortName() {
-  const start = html.indexOf('const extractBundleSignature =');
-  const end = html.indexOf('const waitForLabelRender =', start);
-  assert.ok(start !== -1 && end > start, 'index.html must contain the getAggregatedShortName helper block');
-
-  const context = {
-    Date,
-    parseInt,
-    Math,
-    Array,
-    String,
-    Number,
-    normalizeMatchText: (text) => String(text || '').toLowerCase().trim()
-  };
-  vm.createContext(context);
-  const snippet = html.slice(start, end) + '\nglobalThis.getAggregatedShortName = getAggregatedShortName;';
-  vm.runInContext(snippet, context);
-
-  assert.equal(typeof context.getAggregatedShortName, 'function');
-  return context.getAggregatedShortName;
-}
-
-const getAggregatedShortName = loadAggregatedShortName();
+const require = createRequire(import.meta.url);
+const { getAggregatedShortName } = require('../packmaster-sku-matcher.js');
+assert.equal(typeof getAggregatedShortName, 'function');
 
 test('boss examples: x2 multiplies the trailing quantity number', () => {
   assert.equal(getAggregatedShortName('12แผ่น6ห่อ', 2), '12แผ่น12ห่อ');

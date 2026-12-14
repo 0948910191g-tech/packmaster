@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
@@ -13,6 +12,7 @@ const html = fs.readFileSync(path.join(workspaceRoot, 'index.html'), 'utf8');
 
 const exceptions = require(path.join(workspaceRoot, 'packmaster-exceptions.js'));
 const workspace = require(path.join(workspaceRoot, 'packmaster-workspace.js'));
+const skuMatcher = require(path.join(workspaceRoot, 'packmaster-sku-matcher.js'));
 
 test('Ticket 10 (F09): PDF.js getDocument calls pass isEvalSupported: false', () => {
   const getDocMatches = Array.from(html.matchAll(/pdfjs\.getDocument\(([^)]+)\)/g));
@@ -26,23 +26,7 @@ test('Ticket 10 (F09): PDF.js getDocument calls pass isEvalSupported: false', ()
 });
 
 test('Ticket 04 (F03): Bundle component aggregation multiplies all parts', () => {
-  const context = {
-    Date,
-    parseInt,
-    Math,
-    Array,
-    String,
-    Number,
-    normalizeMatchText: (text) => String(text || '').toLowerCase().trim()
-  };
-  vm.createContext(context);
-
-  const start = html.indexOf('const extractBundleSignature =');
-  const end = html.indexOf('const waitForLabelRender =', start);
-  const snippet = html.slice(start, end) + '\nglobalThis.getAggregatedShortName = getAggregatedShortName;';
-  vm.runInContext(snippet, context);
-
-  const fn = context.getAggregatedShortName;
+  const fn = skuMatcher.getAggregatedShortName;
   assert.equal(typeof fn, 'function');
 
   // Both components doubled

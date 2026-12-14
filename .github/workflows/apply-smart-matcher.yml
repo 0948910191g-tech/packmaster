@@ -24,6 +24,13 @@ jobs:
         with:
           node-version: '22'
 
+      # Renderer checks use JS packages only. Avoid downloading Electron on the Linux runner.
+      - name: Install renderer dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Prepare Desktop assets
+        run: npm run desktop:prepare
+
       - name: Run all unit and regression tests
         run: node --test tests/*.test.mjs
 

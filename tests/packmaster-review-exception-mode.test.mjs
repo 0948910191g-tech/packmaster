@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 
+const css = fs.readFileSync('packmaster.css', 'utf8');
 const html = fs.readFileSync('index.html', 'utf8');
 
 assert.match(html, /const \[exceptionMode, setExceptionMode\] = useState\(false\)/, 'Review must expose presentation-only Exception Mode state');
@@ -13,8 +14,8 @@ assert.match(html, /data-pm-exception-mode/, 'Exception Mode banner/marker must 
 assert.match(html, /ออกจากโหมดตรวจปัญหา/, 'Exception Mode must be explicitly dismissible');
 assert.match(html, /data-pm-review-action-bar/, 'Review completion action bar must exist');
 assert.match(html, /data-pm-review-action-dock/, 'Review completion action must expose a stable dock marker');
-assert.match(html, /\.pm-review-action-wrap \{ position: static;/, 'Review completion action must stay in normal flow and never cover labels');
-assert.doesNotMatch(html, /\.pm-review-action-wrap \{ position: fixed;/, 'Review action dock must not overlay content');
+assert.match(css, /\.pm-review-action-wrap \{ position: static;/, 'Review completion action must stay in normal flow and never cover labels');
+assert.doesNotMatch(css, /\.pm-review-action-wrap \{ position: fixed;/, 'Review action dock must not overlay content');
 assert.match(html, /ตรวจ \{exceptionRows\.length\} รายการ/, 'Review action must offer optional inspection for unresolved work');
 assert.match(html, /ไม่บล็อกการพิมพ์/, 'Review action must state that exceptions do not block output');
 assert.match(html, /<option value="REVIEW_QTY">Qty<\/option>/, 'Qty Exception filter must use the real exception type emitted by packmaster-exceptions.js');

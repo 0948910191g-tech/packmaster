@@ -57,9 +57,10 @@ const babel = require(cached[0]);
 if (typeof babel.transform !== 'function') throw new Error('Babel compiler is unavailable');
 
 let html = await readFile(join(root, 'index.html'), 'utf8');
-const style = /<style>([\s\S]*?)<\/style>/.exec(html);
+const stylesheet = '<link rel="stylesheet" href="./packmaster.css">';
+const appCss = await readFile(join(root, 'packmaster.css'), 'utf8');
 const jsx = /<script type="text\/babel">([\s\S]*?)<\/script>/.exec(html);
-if (!style || !jsx) throw new Error('PackMaster source format changed: inspect before rebuilding');
+if (!html.includes(stylesheet) || !jsx) throw new Error('PackMaster source format changed: inspect before rebuilding');
 let source = jsx[1].replace(
   'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',
   './vendor/pdf.worker.min.js'
@@ -86,7 +87,7 @@ if (build.status !== 0) {
   throw new Error('Tailwind build failed: ' + (build.stderr || build.error?.message || 'Unknown error').slice(-1200));
 }
 const generatedCss = await readFile(tailwindOutput, 'utf8');
-await writeFile(join(output, 'app.css'), generatedCss + '\n' + style[1], 'utf8');
+await writeFile(join(output, 'app.css'), generatedCss + '\n' + appCss, 'utf8');
 
 const rewrites = [
   ['<script src="https://cdn.tailwindcss.com"></script>', ''],
@@ -103,7 +104,7 @@ for (const [before, after] of rewrites) {
 }
 html = html.replace(/<link href="https:\/\/fonts\.googleapis\.com\/[^"]+" rel="stylesheet">/, '');
 html = html.replace(/<script>\s*tailwind\.config\s*=[\s\S]*?<\/script>/, '');
-html = html.replace(style[0], '<link href="./app.css" rel="stylesheet">');
+html = html.replace(stylesheet, '<link href="./app.css" rel="stylesheet">');
 html = html.replace(jsx[0], '');
 html = html.replace('<div id="root"></div>', '<div id="root"><div id="boot-status" style="display:flex;min-height:100vh;align-items:center;justify-content:center;font-family:system-ui,-apple-system,sans-serif;color:#5b4bd6;font-weight:700;font-size:15px;">กำลังเชื่อมต่อ PackMaster Cloud...</div></div>');
 html = html.replace('</body>', '  <script src="./cloud-bootstrap.js" defer></script>\n</body>');

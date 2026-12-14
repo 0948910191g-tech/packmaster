@@ -1,23 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import vm from 'node:vm';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const assistant = require('../packmaster-keyword-assistant.js');
-const here = path.dirname(fileURLToPath(import.meta.url));
-const html = fs.readFileSync(path.join(here, '..', 'index.html'), 'utf8');
-const matcherStart = html.indexOf('const normalizeMatchText');
-const matcherEnd = html.indexOf('const waitForLabelRender');
-assert.ok(matcherStart >= 0 && matcherEnd > matcherStart, 'Smart Matcher helper block is missing from index.html');
-const matcherSource = `${html.slice(matcherStart, matcherEnd)}\n` + `\nglobalThis.__keywordSafetyMatcher = { normalizeMatchText, matchSkuRule };`;
-const matcherContext = {};
-vm.createContext(matcherContext);
-vm.runInContext(matcherSource, matcherContext);
-const { normalizeMatchText, matchSkuRule } = matcherContext.__keywordSafetyMatcher;
+const { normalizeMatchText, matchSkuRule } = require('../packmaster-sku-matcher.js');
 
 const normalizedIncludes = (source, candidate) => assistant
   .normalizeKeywordText(source)

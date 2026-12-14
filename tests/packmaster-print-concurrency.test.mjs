@@ -112,13 +112,25 @@ test('Save PDF and print disable each other while either flow runs', () => {
   assert.match(print[1], /printBusy/, 'print must stay disabled while a print flow runs');
 });
 
+test('the review dock disables all three actions during print or PDF export', () => {
+  const dock = html.slice(html.indexOf('data-pm-review-action-dock'));
+  const actions = [...dock.matchAll(/<button [^\n]*?onClick=\{\(\)=>handle(?:ExportPDF|Print)\('[A-Z_]+'\)\} disabled=\{([^}]+)\}/g)];
+  assert.equal(actions.length, 3);
+  for (const [, disabled] of actions) {
+    assert.match(disabled, /printBusy/);
+    assert.match(disabled, /exportStatus\.active/);
+  }
+});
+
 test('the dock help text states exactly what Print and Save PDF do to the printed status', () => {
   assert.doesNotMatch(html, /สถานะพิมพ์แล้วหมายถึงระบบเริ่มสั่งพิมพ์หรือส่งออก/,
     'the old wording blurred Print and Save PDF together');
+  assert.doesNotMatch(html, /Save PDF ตั้งสถานะพิมพ์แล้วทันทีหลังดาวน์โหลด PDF สำเร็จ/,
+    'old wording claiming Save PDF marks printed must be removed');
   assert.match(html, /พิมพ์ทั้ง Batch ครั้งแรกจะถามยืนยันก่อนตั้งสถานะพิมพ์แล้ว \(พิมพ์เฉพาะที่พร้อมและการพิมพ์ซ้ำไม่ตั้งสถานะ\)/,
     'Print must say the first full-Batch print asks before marking printed, and reprints do not mark');
-  assert.match(html, /Save PDF ตั้งสถานะพิมพ์แล้วทันทีหลังดาวน์โหลด PDF สำเร็จ ไม่ถามยืนยันกระดาษ/,
-    'Save PDF must say it marks printed after download without a paper confirmation');
+  assert.match(html, /Save PDF ส่งออกไฟล์ PDF เท่านั้น ไม่ตั้งสถานะพิมพ์แล้ว/,
+    'Save PDF must say it only exports a PDF file and never sets printed status');
   assert.match(html, /ระบบไม่ยืนยันว่ากระดาษออกจากเครื่องพิมพ์จริง/,
     'the help text must keep the limit that paper output is not verified');
 });

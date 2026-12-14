@@ -14,7 +14,7 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const mainSource = fs.readFileSync(path.join(repo, 'desktop/main.cjs'), 'utf8');
 const preloadSource = fs.readFileSync(path.join(repo, 'desktop/preload.cjs'), 'utf8');
 const prepareSource = fs.readFileSync(path.join(repo, 'desktop/scripts/prepare.mjs'), 'utf8');
-const pageSource = fs.readFileSync(path.join(repo, 'index.html'), 'utf8');
+const pageStyles = fs.readFileSync(path.join(repo, 'packmaster.css'), 'utf8');
 const packageConfig = JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8'));
 
 function withBase(run) {
@@ -142,5 +142,5 @@ test('store selector requires a confirmed and saved switch before relaunch', () 
   assert.match(prepareSource, /panel\.className = 'no-print'/);
   assert.match(prepareSource, /setAttribute\('aria-label', 'เลือกพื้นที่จัดเก็บ'\)/);
   assert.match(prepareSource, /event\.key === 'Escape'/);
-  assert.match(pageSource, /@media print[\s\S]*?\.no-print\s*\{\s*display:\s*none\s*!important/);
+  assert.match(pageStyles, /@media print[\s\S]*?\.no-print\s*\{\s*display:\s*none\s*!important/);
 });

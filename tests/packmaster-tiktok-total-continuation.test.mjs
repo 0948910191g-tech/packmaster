@@ -2,16 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { createRequire } from 'node:module';
 import exceptions from '../packmaster-exceptions.js';
 import { execFileSync } from 'node:child_process';
 
+const require = createRequire(import.meta.url);
+const pdfParser = require('../packmaster-pdf-parser.js');
 const html = process.env.PACKMASTER_TEST_BASELINE
   ? execFileSync('git', ['show', 'HEAD:index.html'], { encoding: 'utf8' })
   : fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-const start = html.indexOf('const normalizeMatchText');
-const end = html.indexOf('const waitForLabelRender', start);
-const context = {};
-vm.runInNewContext(html.slice(start, end) + '; globalThis.hasQtyWarning = hasQtyWarning; globalThis.isTotalOnly = typeof isTikTokTotalOnlyContinuation === "function" ? isTikTokTotalOnlyContinuation : undefined;', context);
+const context = {
+  hasQtyWarning: pdfParser.hasQtyWarning,
+  isTotalOnly: pdfParser.isTikTokTotalOnlyContinuation
+};
 const footer = 'Qty Total: 1 Order ID: 123456 In transit by: 08/12/2026 23:59 Product Name SKU Seller SKU Qty';
 
 test('recognizes only a complete TikTok total-only continuation', () => {
