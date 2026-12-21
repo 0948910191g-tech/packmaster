@@ -148,11 +148,16 @@
       const productHeader = nonHash.find(item => normalizeMatchText(item.text).includes('ชอสนคา')) || nonHash[0];
       const qtyHeader = [...nonHash].reverse().find(item => normalizeMatchText(item.text).includes('จานวน')) || nonHash[nonHash.length - 1];
       if (!productHeader || !qtyHeader || qtyHeader.x <= productHeader.x) continue;
+      const variantHeader = nonHash.find(item =>
+        item.x > productHeader.x && item.x < qtyHeader.x &&
+        normalizeMatchText(item.text).includes('ตวเลอกสนคา')
+      );
 
       header = {
         y: hashHeader.y,
         rowX: hashHeader.x,
         productX: productHeader.x,
+        variantX: variantHeader?.x,
         qtyX: qtyHeader.x
       };
       break;
@@ -228,13 +233,36 @@
       const productParts = rowEntries
         .filter(item => item.index !== (qtyItem && qtyItem.index) && item.x >= header.productX - 6 && item.x < header.qtyX - 8)
         .sort((a, b) => distance(a) - distance(b) || a.x - b.x || a.index - b.index);
-      const productText = productParts.map(item => item.text).join(' ').trim();
+      const readColumn = parts => {
+        const lines = [];
+        for (const part of parts) {
+          const last = lines[lines.length - 1];
+          if (!last || Math.abs(part.y - last.y) > 1) lines.push({ y: part.y, parts: [part] });
+          else last.parts.push(part);
+        }
+        return lines.flatMap(line => line.parts.sort((a, b) => a.x - b.x || a.index - b.index))
+          .map(part => part.text).join(' ').trim()
+          .replace(/^(?:\p{M}+\s+)+/u, '')
+          .replace(/(…|\.{3,})(?:\s+\p{M}+)+$/u, '$1');
+      };
+      // The variant baseline can sit between lines of a wrapped title.
+      const titleText = header.variantX === undefined
+        ? productParts.map(item => item.text).join(' ').trim()
+        : readColumn(productParts.filter(item => item.x < header.variantX - 4));
+      const variantText = header.variantX === undefined
+        ? ''
+        : readColumn(productParts.filter(item => item.x >= header.variantX - 4));
+      const productText = [titleText, variantText].filter(Boolean).join(' ');
 
       if (!productText || !Number.isFinite(qty) || qty < 1) {
         parserWarning = true;
         return;
       }
-      items.push({ text: productText, qty });
+      items.push({
+        text: productText,
+        qty,
+        ...(titleText && variantText ? { catalogPair: [titleText, variantText] } : {})
+      });
     });
 
     if (items.length !== rowMarkers.length) parserWarning = true;
