@@ -22,7 +22,7 @@ function handlePrintSource() {
 }
 
 // Runs the real handlePrint from index.html with synthetic orders and stubbed UI seams.
-function harness({ orders, confirmAnswer = true, markResult = true, renderDelayMs = 0, renderError = null, snapshotFails = false }) {
+function harness({ orders, confirmAnswer = true, markResult = true, renderDelayMs = 0, renderError = null, snapshotFails = false, pendingSave = null, runningSave = null, onMark = () => {}, dirty = false }) {
   const events = [];
   const toasts = [];
   const listeners = {};
@@ -43,13 +43,16 @@ function harness({ orders, confirmAnswer = true, markResult = true, renderDelayM
     console: { error() {}, warn() {}, log() {} },
     printScopeApi: printScope,
     printFlowApi: printFlow,
-    MappedOrders: orders,
+    MappedOrders: orders, reviewSummary: { total: orders.length, ready: orders.length },
     getReviewFlags: order => ({ ready: order.ready === true }),
     activeBatch: { id: 'batch-17' },
     activeBatchId: 'batch-17',
     thermalMode: false,
     thermalFailedImages: new Set(),
     printFlightRef: { current: flight },
+    saveTrackerRef: { current: { isDirty: () => dirty } },
+    pendingAutosaveFlushRef: { current: pendingSave },
+    autosaveInFlightRef: { current: runningSave },
     uploadGateRef: { current: { isActive: () => false } },
     setPrintScopeMode: mode => events.push(['scope', mode]),
     setPrintRenderActive: value => events.push(['render', value]),
@@ -60,7 +63,7 @@ function harness({ orders, confirmAnswer = true, markResult = true, renderDelayM
       events.push(['render-orders', scoped.map(order => order.id)]);
       setTimeout(() => (renderError ? reject(renderError) : resolve()), renderDelayMs);
     }),
-    markActiveBatchPrinted: async () => { events.push('mark'); return markResult; },
+    markActiveBatchPrinted: async () => { events.push('mark'); onMark(); return markResult; },
     batchApi: {},
     batchStorageReady: true,
     reprintSnapshotApi: {
@@ -205,3 +208,39 @@ test('source: index.html wires the helper, the print-only-ready button and the i
 });
 
 console.log('PackMaster print completion (ticket 17) tests passed');
+
+for (const count of [101, 150]) {
+  test(`real print handler renders all ${count} pages and the ready scope once`, async () => {
+    const rows = Array.from({length: count}, (_, i) => ({id: `p${i+1}`, ready: i < 80, pdfImage: 'data:image/jpeg;base64,FAKE'}));
+    const all = harness({orders: rows});
+    await all.runPrint('FULL_BATCH');
+    assert.deepEqual(Array.from(all.events.find(e => Array.isArray(e) && e[0] === 'render-orders')[1]), rows.map(x => x.id));
+    assert.ok(all.events.includes('mark'));
+    const ready = harness({orders: rows});
+    await ready.runPrint('READY_ONLY');
+    assert.deepEqual(Array.from(ready.events.find(e => Array.isArray(e) && e[0] === 'render-orders')[1]), rows.slice(0, 80).map(x => x.id));
+    assert.equal(ready.events.includes('mark'), false);
+  });
+}
+
+test('print waits for the old pending autosave before marking completion', async () => {
+  const writes = [];
+  const h = harness({orders: twoOrders, pendingSave: async () => { await new Promise(r => setTimeout(r, 10)); writes.push('old'); return true; }, onMark: () => writes.push('completed')});
+  await h.runPrint('FULL_BATCH');
+  assert.deepEqual(writes, ['old', 'completed']);
+  assert.ok(h.events.includes('mark'));
+});
+test('failed pending autosave prevents printing or completion', async () => {
+  const h = harness({orders: twoOrders, pendingSave: async () => false});
+  await h.runPrint('FULL_BATCH');
+  assert.equal(h.events.includes('print'), false);
+  assert.equal(h.events.includes('mark'), false);
+  assert.ok(h.toasts.some(t => t.message.includes('บันทึกอัตโนมัติไม่สำเร็จ')));
+});
+
+test('a prior failed save with no pending job stops printing', async () => {
+  const h = harness({ orders: twoOrders, dirty: true });
+  await h.runPrint('FULL_BATCH');
+  assert.equal(h.events.includes('print'), false);
+  assert.equal(h.events.includes('mark'), false);
+});

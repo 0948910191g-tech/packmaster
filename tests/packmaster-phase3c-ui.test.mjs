@@ -20,7 +20,7 @@ const required = [
   'เปิดในรายการ',
   'ตรวจรายการ',
   'data-pm-action="review-exception"',
-  "exceptionApi.getPrimaryStatus(exceptionApi.getExceptionFlags(order))"
+  "getReviewFlags(order)"
 ];
 
 required.forEach((marker) => assert.ok(html.includes(marker), `missing Phase 3C marker: ${marker}`));

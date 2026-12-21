@@ -59,3 +59,9 @@ assert.deepEqual(
   ['undefined-ready'],
   'records without an orderId must preserve row-level readiness instead of being grouped together'
 );
+
+for (const count of [101, 150]) {
+  const pages = Array.from({ length: count }, (_, i) => ({ id: i + 1, ready: i < 80 }));
+  assert.deepEqual(helpers.selectPrintOrders(pages, 'FULL_BATCH', isReady).map(row => row.id), pages.map(row => row.id));
+  assert.deepEqual(helpers.selectPrintOrders(pages, 'READY_ONLY', isReady).map(row => row.id), pages.slice(0, 80).map(row => row.id));
+}

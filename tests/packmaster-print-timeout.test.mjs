@@ -86,6 +86,7 @@ test('helper: an order without its label image fails with an explanation about c
 
 test('thermal conversion failure is recorded so print and Save PDF can stop early', async () => {
   const context = {
+    window: {},
     Image: class { set src(value) { this._src = value; setTimeout(() => this.onerror && this.onerror(), 0); } },
     document: { createElement: () => ({ getContext: () => ({}) }) },
     console: { warn() {}, error() {}, log() {} },
@@ -146,7 +147,7 @@ test('handlePrint shows the cleared-image explanation before preparing or openin
     console: { error() {}, warn() {}, log() {} },
     printScopeApi: printScope,
     printFlowApi: printFlow,
-    MappedOrders: [{ id: 'cleared-1', ready: true }],
+    MappedOrders: [{ id: 'cleared-1', ready: true }], reviewSummary: { total: 1, ready: 1 },
     getReviewFlags: order => ({ ready: order.ready === true }),
     activeBatch: { id: 'archived-batch' },
     activeBatchId: 'archived-batch',
@@ -200,7 +201,7 @@ test('a stale Thermal failure from an earlier attempt is cleared before a new pr
     console: { error() {}, warn() {}, log() {} },
     printScopeApi: printScope,
     printFlowApi: printFlow,
-    MappedOrders: [{ id: 'retry-1', ready: true, pdfImage: ORIGINAL }],
+    MappedOrders: [{ id: 'retry-1', ready: true, pdfImage: ORIGINAL }], reviewSummary: { total: 1, ready: 1 },
     getReviewFlags: order => ({ ready: order.ready === true }),
     activeBatch: { id: 'batch-retry' },
     activeBatchId: 'batch-retry',

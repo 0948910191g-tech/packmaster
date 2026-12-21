@@ -479,10 +479,8 @@
         };
       }, [quickMapState.open]);
       const [printScopeMode, setPrintScopeMode] = useState('FULL_BATCH');
-      const [printChunkIndex, setPrintChunkIndex] = useState(0);
       const [printHydratedOrders, setPrintHydratedOrders] = useState(null);
       useEffect(() => {
-        setPrintChunkIndex(0);
         setPrintHydratedOrders(null);
         if (sharedPageImageCache) sharedPageImageCache.clear();
       }, [activeBatchId]);
@@ -610,6 +608,7 @@
       const saveTrackerRef = useRef(saveGuardsApi ? saveGuardsApi.createSaveTracker() : null);
       // Pending 600ms autosave, so a close or reload can run it now instead of losing the edit.
       const pendingAutosaveFlushRef = useRef(null);
+      const autosaveInFlightRef = useRef(null);
       const [unsavedWarning, setUnsavedWarning] = useState('');
       const [previewMode, setPreviewMode] = useState('labels');
       const [testInput, setTestInput] = useState('');
@@ -1537,26 +1536,18 @@
         return { hasSkuReview, hasQtyReview, hasUnmapped, ready: !hasSkuReview && !hasQtyReview && !hasUnmapped };
       }, [exceptionApi]);
 
+      const readySet = useMemo(() => new Set(printScopeApi ? printScopeApi.selectPrintOrders(MappedOrders, 'READY_ONLY', order => getReviewFlags(order).ready) : []), [MappedOrders, getReviewFlags]);
       const reviewSummary = useMemo(() => {
         return MappedOrders.reduce((summary, order) => {
           summary.total += 1;
-          if (exceptionApi) {
-            const primaryStatus = exceptionApi.getPrimaryStatus(exceptionApi.getExceptionFlags(order));
-            if (primaryStatus === 'READY') summary.ready += 1;
-            if (primaryStatus === 'REVIEW_SKU') summary.reviewSku += 1;
-            if (primaryStatus === 'REVIEW_QTY') summary.reviewQty += 1;
-            if (primaryStatus === 'UNMAPPED') summary.unmapped += 1;
-            return summary;
-          }
-
           const flags = getReviewFlags(order);
-          if (flags.ready) summary.ready += 1;
-          else if (flags.hasQtyReview) summary.reviewQty += 1;
-          else if (flags.hasSkuReview) summary.reviewSku += 1;
-          else if (flags.hasUnmapped) summary.unmapped += 1;
+          if (readySet.has(order)) summary.ready += 1;
+          if (flags.hasQtyReview) summary.reviewQty += 1;
+          if (flags.hasSkuReview) summary.reviewSku += 1;
+          if (flags.hasUnmapped) summary.unmapped += 1;
           return summary;
         }, { total: 0, ready: 0, reviewSku: 0, reviewQty: 0, unmapped: 0 });
-      }, [MappedOrders, getReviewFlags]);
+      }, [MappedOrders, getReviewFlags, readySet]);
 
       const FilteredOrders = useMemo(() => {
         const query = reviewSearch.trim().toLowerCase();
@@ -1564,7 +1555,7 @@
           if (reviewPlatform !== 'ALL' && order.platform !== reviewPlatform) return false;
 
           const flags = getReviewFlags(order);
-          if (reviewStatus === 'READY' && !flags.ready) return false;
+          if (reviewStatus === 'READY' && !readySet.has(order)) return false;
           if (reviewStatus === 'REVIEW_SKU' && !flags.hasSkuReview) return false;
           if (reviewStatus === 'REVIEW_QTY' && !flags.hasQtyReview) return false;
           if (reviewStatus === 'UNMAPPED' && !flags.hasUnmapped) return false;
@@ -1581,30 +1572,18 @@
           ].filter(Boolean).join(' ').toLowerCase();
           return searchArea.includes(query);
         });
-      }, [MappedOrders, reviewSearch, reviewPlatform, reviewStatus, getReviewFlags]);
+      }, [MappedOrders, reviewSearch, reviewPlatform, reviewStatus, getReviewFlags, readySet]);
 
       const exceptionRows = useMemo(() =>
         exceptionApi ? exceptionApi.buildExceptionRows(MappedOrders) : [],
       [MappedOrders]);
-      const printChunks = useMemo(() =>
-        (pdfStoreApi && MappedOrders.length > pdfStoreApi.DEFAULT_PRINT_CHUNK_SIZE)
-          ? pdfStoreApi.buildPrintChunks(MappedOrders.length, pdfStoreApi.DEFAULT_PRINT_CHUNK_SIZE)
-          : [],
-      [MappedOrders.length]);
-
-      const safePrintChunkIndex = printChunkIndex === 'ALL'
-        ? 'ALL'
-        : (printChunks.length > 0 ? Math.min(Number(printChunkIndex) || 0, printChunks.length - 1) : 'ALL');
-
       const PrintScopedOrders = useMemo(() => {
         if (Array.isArray(printHydratedOrders)) return printHydratedOrders;
         const base = printScopeApi
           ? printScopeApi.selectPrintOrders(MappedOrders, printScopeMode, order => getReviewFlags(order).ready)
           : (printScopeMode === 'READY_ONLY' ? MappedOrders.filter(order => getReviewFlags(order).ready) : MappedOrders);
-        return (pdfStoreApi && printChunks.length > 0)
-          ? pdfStoreApi.sliceOrdersForChunk(base, safePrintChunkIndex, pdfStoreApi.DEFAULT_PRINT_CHUNK_SIZE)
-          : base;
-      }, [printHydratedOrders, MappedOrders, printScopeMode, getReviewFlags, printChunks.length, safePrintChunkIndex]);
+        return base;
+      }, [printHydratedOrders, MappedOrders, printScopeMode, getReviewFlags]);
 
       const filteredExceptionRows = useMemo(() =>
         exceptionApi ? exceptionApi.filterExceptionRows(exceptionRows, exceptionType, exceptionSearch) : exceptionRows,
@@ -2458,7 +2437,7 @@
         };
         const prepareStoreSwitch = async () => {
           const recoveryGate = window.__pmDesktopRecoveryGate;
-          if (storeSwitchingRef.current || recoveryGate?.isBlocked() || workspaceBusy ||
+          if (storeSwitchingRef.current || printFlightRef.current?.isActive() || recoveryGate?.isBlocked() || workspaceBusy ||
               marketplaceRegistryBusy || registryAssignmentsBusy || exportRenderOrder ||
               exportStatus?.active || batchLoading || loadingStatus.active) {
             throw new Error('กำลังตรวจสอบหรือบันทึกงานอยู่ กรุณารอให้เสร็จก่อนสลับ Store');
@@ -2650,7 +2629,7 @@
           return;
         }
         if (!batch || !batch.id || (!cloudMode && !archiveApi)) { showToast('Archive module ยังไม่พร้อม', 'error'); return; }
-        const unresolved = (batch.reviewSkuCount || 0) + (batch.reviewQtyCount || 0) + (batch.unmappedCount || 0);
+        const unresolved = Math.max(0, (Number(batch.totalOrders) || 0) - (Number(batch.readyCount) || 0));
         if (unresolved > 0 && !window.confirm(`Batch นี้ยังมี ${unresolved} รายการที่ต้องตรวจ\n\nต้องการเก็บเข้าคลังต่อหรือไม่?`)) return;
         try {
           if (cloudMode) await changeCloudBatchArchive(batch, new Date().toISOString());
@@ -2695,7 +2674,7 @@
       const buildLocalDiagnostics = () => {
         if (!diagnosticsApi) throw new Error('Diagnostics module is not available');
         const processedOrders = batches.reduce((sum, batch) => sum + (Number(batch.totalOrders) || 0), 0);
-        const exceptionOrders = batches.reduce((sum, batch) => sum + (Number(batch.reviewSkuCount) || 0) + (Number(batch.reviewQtyCount) || 0) + (Number(batch.unmappedCount) || 0), 0);
+        const exceptionOrders = batches.reduce((sum, batch) => sum + Math.max(0, (Number(batch.totalOrders) || 0) - (Number(batch.readyCount) || 0)), 0);
         return diagnosticsApi.buildDiagnosticReport({
           appVersion: PILOT_VERSION,
           batches: batches.map(batch => ({ ...batch, archivedAt: getBatchArchivedAt(batch) })),
@@ -3062,6 +3041,8 @@
           showToast('โมดูลพิมพ์ยังไม่พร้อม — โหลดหน้าใหม่แล้วลองอีกครั้ง', 'error');
           return;
         }
+        if (typeof storeSwitchingRef !== 'undefined' && storeSwitchingRef.current) { showToast('กำลังสลับ Store กรุณารอก่อนพิมพ์', 'error'); return; }
+        if (mode === 'READY_ONLY' && !printScopeApi) { showToast('โมดูลเลือกใบพร้อมพิมพ์ยังไม่พร้อม', 'error'); return; }
         if (!printFlightRef.current.tryStart()) return;
         setPrintBusy(true);
         try {
@@ -3069,19 +3050,19 @@
             showToast('กำลังประมวลผล PDF อยู่ — รอให้เสร็จก่อนพิมพ์', 'error');
             return;
           }
+          const pendingSave = typeof pendingAutosaveFlushRef !== 'undefined' && pendingAutosaveFlushRef.current;
+          const runningSave = typeof autosaveInFlightRef !== 'undefined' && autosaveInFlightRef.current;
+          const saveResult = pendingSave ? await pendingSave() : runningSave ? await runningSave : true;
+          if (!saveResult || (typeof saveTrackerRef !== 'undefined' && saveTrackerRef.current?.isDirty())) { showToast('บันทึกอัตโนมัติไม่สำเร็จหรือยังมีข้อมูลที่ไม่ได้บันทึก จึงยังไม่พิมพ์', 'error'); return; }
           const baseScopedOrders = printScopeApi
             ? printScopeApi.selectPrintOrders(MappedOrders, mode, order => getReviewFlags(order).ready)
             : (mode === 'READY_ONLY' ? MappedOrders.filter(order => getReviewFlags(order).ready) : MappedOrders);
-          const hasPdfStore = typeof pdfStoreApi !== 'undefined' && pdfStoreApi;
-          const activeChunkIdx = typeof safePrintChunkIndex !== 'undefined' ? safePrintChunkIndex : 0;
-          const scopedOrders = (hasPdfStore && baseScopedOrders.length > pdfStoreApi.DEFAULT_PRINT_CHUNK_SIZE)
-            ? pdfStoreApi.sliceOrdersForChunk(baseScopedOrders, activeChunkIdx, pdfStoreApi.DEFAULT_PRINT_CHUNK_SIZE)
-            : baseScopedOrders;
+          const scopedOrders = baseScopedOrders;
           if (scopedOrders.length === 0) {
             showToast('ไม่มีรายการพร้อมพิมพ์ใน Scope นี้', 'error');
             return;
           }
-          // Hydrate on-demand PDF images only for this chunk (<= 100 pages) before checking missing images.
+          // Hydrate all selected pages before validating and opening the print dialog.
           const hasPageCache = typeof sharedPageImageCache !== 'undefined' && sharedPageImageCache;
           const needsHydration = scopedOrders.some(ord => !ord.pdfImage && ord.pdfBlobKey && ord.sourcePage);
           let hydratedSlice = scopedOrders;
@@ -3092,8 +3073,14 @@
               if (ord.pdfImage || !(ord.pdfBlobKey && ord.sourcePage)) {
                 hydratedSlice.push(ord);
               } else {
-                const imgUrl = await sharedPageImageCache.renderOrderPage(ord);
-                hydratedSlice.push({ ...ord, pdfImage: imgUrl });
+                try {
+                  const imgUrl = await sharedPageImageCache.renderOrderPage(ord);
+                  hydratedSlice.push({ ...ord, pdfImage: imgUrl });
+                } catch (err) {
+                  console.error('PDF hydration failed', err);
+                  showToast(`โหลด PDF ต้นฉบับไม่สำเร็จ: ${ord.sourceFileName || 'ไฟล์ต้นฉบับ'} — กรุณานำเข้า PDF อีกครั้ง`, 'error');
+                  return;
+                }
               }
               if ((i + 1) % 10 === 0) await new Promise(resolve => setTimeout(resolve, 0));
             }
@@ -3103,6 +3090,7 @@
             showToast(printFlowApi.missingImageMessage(missingImages), 'error');
             return;
           }
+          if (mode === 'FULL_BATCH' && reviewSummary.total > reviewSummary.ready && !window.confirm(`จะพิมพ์ทั้งหมด ${reviewSummary.total} ใบ รวม ${reviewSummary.total - reviewSummary.ready} ใบที่ยังไม่พร้อม กรุณาตรวจสอบก่อนดำเนินการ\n\nต้องการพิมพ์ต่อหรือไม่?`)) return;
           // Reprinting an already completed Batch: validate its saved history before printing, and do not ask again.
           const reprintingCompleted = mode === 'FULL_BATCH' && Boolean(activeBatch && activeBatch.printedAt);
           if (reprintingCompleted && !(await markActiveBatchPrinted())) return;
@@ -3169,19 +3157,43 @@
             const storedMeta = await batchApi.saveBatch(updated, orders);
             upsertBatchMeta(storedMeta);
             if (tracker && tracker.succeed(seq)) setUnsavedWarning('');
+            return true;
           } catch (err) {
             console.error('Auto-save batch failed', err);
             if (tracker) tracker.fail(seq);
             if (cloudMode) setCloudBatchError(err.message || 'Cloud Batch auto-save failed');
             setUnsavedWarning('บันทึกอัตโนมัติไม่สำเร็จ — ข้อมูลล่าสุดยังไม่ถูกบันทึก อย่าปิดหน้านี้หรือสลับงาน');
             showToast(err.code === crossTabApi?.STALE_WRITE_CODE ? err.message : 'Auto-save Batch ไม่สำเร็จ กรุณาอย่าเพิ่งสลับงาน', 'error');
+            return false;
           }
         };
-        const timer = setTimeout(runSave, 600);
-        const flush = () => runSave();
+        let cancelled = false;
+        let job = null;
+        const flush = () => {
+          clearTimeout(timer);
+          if (job) return job;
+          job = (async () => {
+            const preceding = autosaveInFlightRef.current;
+            if (preceding) await preceding;
+            if (cancelled || pendingAutosaveFlushRef.current !== flush) return false;
+            const running = runSave();
+            autosaveInFlightRef.current = running;
+            try { return await running; }
+            finally { if (autosaveInFlightRef.current === running) autosaveInFlightRef.current = null; }
+          })();
+          job.then(ok => {
+            if (!ok && !cancelled && (pendingAutosaveFlushRef.current === null || pendingAutosaveFlushRef.current === flush)) {
+              job = null;
+              pendingAutosaveFlushRef.current = flush;
+            }
+          });
+          return job;
+        };
+        const timer = setTimeout(flush, 600);
         pendingAutosaveFlushRef.current = flush;
 
         return () => {
+          cancelled = true;
           clearTimeout(timer);
           if (pendingAutosaveFlushRef.current === flush) pendingAutosaveFlushRef.current = null;
         };
@@ -3756,6 +3768,8 @@
       // and print cannot start while Save PDF runs.
       const handleExportPDF = async (mode = 'FULL_BATCH') => {
         if (MappedOrders.length === 0) return;
+        if (typeof storeSwitchingRef !== 'undefined' && storeSwitchingRef.current) { showToast('กำลังสลับ Store กรุณารอก่อน Save PDF', 'error'); return; }
+        if (mode === 'READY_ONLY' && !printScopeApi) { showToast('โมดูลเลือกใบพร้อมพิมพ์ยังไม่พร้อม', 'error'); return; }
         if (uploadGateRef.current.isActive()) {
           showToast('กำลังประมวลผล PDF อยู่ — รอให้เสร็จก่อน Save PDF', 'error');
           return;
@@ -3775,14 +3789,7 @@
 
       const renderLabelsPdf = async (mode = 'FULL_BATCH') => {
         const ordersToExport = printScopeApi
-          ? (() => {
-              const scoped = printScopeApi.selectPrintOrders(MappedOrders, mode, order => getReviewFlags(order).ready);
-              const hasPdfStore = typeof pdfStoreApi !== 'undefined' && pdfStoreApi;
-              const activeChunkIdx = typeof safePrintChunkIndex !== 'undefined' ? safePrintChunkIndex : 0;
-              return (hasPdfStore && scoped.length > pdfStoreApi.DEFAULT_PRINT_CHUNK_SIZE)
-                ? pdfStoreApi.sliceOrdersForChunk(scoped, activeChunkIdx, pdfStoreApi.DEFAULT_PRINT_CHUNK_SIZE)
-                : scoped;
-            })()
+          ? printScopeApi.selectPrintOrders(MappedOrders, mode, order => getReviewFlags(order).ready)
           : (mode === 'READY_ONLY' ? MappedOrders.filter(order => getReviewFlags(order).ready) : MappedOrders);
         if (ordersToExport.length === 0) {
           showToast('ไม่มีรายการพร้อมสำหรับ Save PDF ใน Scope นี้', 'error');
@@ -4157,7 +4164,7 @@
       const batchDashboard = activeBatchRows.reduce((acc, batch) => {
         acc.orders += Number(batch.totalOrders) || 0;
         acc.ready += Number(batch.readyCount) || 0;
-        acc.review += (Number(batch.reviewSkuCount) || 0) + (Number(batch.reviewQtyCount) || 0) + (Number(batch.unmappedCount) || 0);
+        acc.review += Math.max(0, (Number(batch.totalOrders) || 0) - (Number(batch.readyCount) || 0));
         return acc;
       }, { batchCount: activeBatchRows.length, orders: 0, ready: 0, review: 0 });
 
@@ -4211,8 +4218,21 @@
         };
       }, [mobileSidebarOpen]);
 
+      useEffect(() => {
+        if (!printBusy) return undefined;
+        const root = document.querySelector('[data-pm-app-root]');
+        if (!root) return undefined;
+        const nodes = Array.from(root.children).filter(node => !node.hasAttribute('data-pm-print-busy'));
+        const previous = nodes.map(node => [node, node.inert]);
+        previous.forEach(([node]) => { node.inert = true; });
+        const dialog = root.querySelector('[data-pm-print-busy]');
+        dialog?.focus();
+        return () => previous.forEach(([node, wasInert]) => { node.inert = wasInert; });
+      }, [printBusy]);
+
       return (
-        <div className="min-h-screen bg-[#f8fafc] text-blue-950 font-sans relative">
+        <div data-pm-app-root className="min-h-screen bg-[#f8fafc] text-blue-950 font-sans relative">
+          {printBusy && <div data-pm-print-busy role="status" aria-live="polite" tabIndex={-1} className="fixed inset-0 z-[99999] bg-blue-950/40 flex items-center justify-center no-print"><div className="bg-white rounded-xl p-6 font-bold text-blue-950">กำลังเตรียมและพิมพ์ กรุณารอสักครู่</div></div>}
           {!cloudMode && registryAssignmentsError && <div role="alert" className="p-4 bg-red-100 text-red-900">{registryAssignmentsError}</div>}
           {!cloudMode && skuRulesLoadError && <div role="alert" className="p-4 bg-amber-100 text-amber-950">{skuRulesLoadError} • เก็บข้อมูลต้นฉบับไว้แล้ว กรุณากู้คืนจาก Backup ที่ตรวจสอบแล้วก่อนแก้ไข</div>}
           {unsavedWarning && <div role="alert" data-pm-unsaved-warning className="fixed top-4 left-1/2 -translate-x-1/2 z-[99998] max-w-xl w-[calc(100%-2rem)] rounded-2xl border border-red-200 bg-red-50 px-5 py-3 text-sm font-bold text-red-700 shadow-lg">⚠️ {unsavedWarning}</div>}
@@ -4579,7 +4599,7 @@
                           const statusUi = getBatchStatusUi(getEffectiveBatchStatus(batch));
                           const total = Number(batch.totalOrders) || 0;
                           const ready = Number(batch.readyCount) || 0;
-                          const review = (Number(batch.reviewSkuCount) || 0) + (Number(batch.reviewQtyCount) || 0) + (Number(batch.unmappedCount) || 0);
+                          const review = Math.max(0, (Number(batch.totalOrders) || 0) - (Number(batch.readyCount) || 0));
                           const progress = total > 0 ? Math.min(100, Math.round((ready / total) * 100)) : 0;
                           const archived = Boolean(getBatchArchivedAt(batch));
                           return (
@@ -4686,7 +4706,7 @@
                           </div>
 
                           <div className={`pm-card p-5 border-l-4 ${exceptionRows.length > 0 ? 'border-l-amber-400' : 'border-l-emerald-500'}`}>
-                            <div className="flex items-start gap-3"><PMIcon name={exceptionRows.length > 0 ? 'alert' : 'check'} className={`w-5 h-5 shrink-0 ${exceptionRows.length > 0 ? 'text-amber-600' : 'text-emerald-600'}`} /><div><div className="text-sm font-black text-slate-900">{exceptionRows.length > 0 ? `ยังมี ${exceptionRows.length} Exception` : 'Batch พร้อมพิมพ์'}</div><p className="text-xs font-semibold text-slate-400 mt-1">{exceptionRows.length > 0 ? 'สามารถตรวจรายการเพิ่มเติมหรือพิมพ์ทั้ง Batch ได้' : 'ไม่มีรายการที่ระบบต้องให้คนตรวจเพิ่มเติม'}</p></div></div>
+                            <div className="flex items-start gap-3"><PMIcon name={exceptionRows.length > 0 ? 'alert' : 'check'} className={`w-5 h-5 shrink-0 ${exceptionRows.length > 0 ? 'text-amber-600' : 'text-emerald-600'}`} /><div><div className="text-sm font-black text-slate-900">{reviewSummary.total === 0 ? 'รออัปโหลด PDF' : exceptionRows.length > 0 ? `ยังมี ${exceptionRows.length} Exception` : 'Batch พร้อมพิมพ์'}</div><p className="text-xs font-semibold text-slate-400 mt-1">{reviewSummary.total === 0 ? 'อัปโหลด PDF เพื่อเริ่มงาน' : exceptionRows.length > 0 ? 'สามารถตรวจรายการเพิ่มเติมหรือพิมพ์ทั้ง Batch ได้' : 'ไม่มีรายการที่ระบบต้องให้คนตรวจเพิ่มเติม'}</p></div></div>
                           </div>
                         </div>
                       </div>
@@ -4716,15 +4736,15 @@
                       <div><div className="pm-eyebrow">Exceptions-first QC</div><h2 className="pm-page-title">รีวิว & พิมพ์</h2><p className="pm-page-subtitle">{activeBatch ? `${activeBatch.name} • ` : ''}ตรวจเฉพาะรายการที่ระบบไม่มั่นใจ แล้วพิมพ์เมื่อ Batch พร้อม • พิมพ์ทั้ง Batch ครั้งแรกจะถามยืนยันก่อนตั้งสถานะพิมพ์แล้ว (พิมพ์เฉพาะที่พร้อมและการพิมพ์ซ้ำไม่ตั้งสถานะ) • Save PDF ส่งออกไฟล์ PDF เท่านั้น ไม่ตั้งสถานะพิมพ์แล้ว • ระบบไม่ยืนยันว่ากระดาษออกจากเครื่องพิมพ์จริง</p></div>
                       <div className="pm-page-actions">
                         <button onClick={()=>setThermalMode(!thermalMode)} className={`pm-secondary-btn ${thermalMode?'!border-emerald-200 !text-emerald-700':''}`}><PMIcon name="printer"/> Thermal {thermalMode?'ON':'OFF'}</button>
-                        <button onClick={handleClearActiveBatch} disabled={orders.length===0 || loadingStatus.active} className="pm-ghost-btn"><PMIcon name="refresh"/> ล้างออเดอร์</button>
-                        {printChunks.length > 0 && <select aria-label="เลือกชุดหน้าสำหรับพิมพ์" value={safePrintChunkIndex} onChange={(e)=>setPrintChunkIndex(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))} className="pm-input !w-auto !py-2 !px-3 text-xs font-black"><option value="ALL">ทั้งหมด ({MappedOrders.length} ใบ)</option>{printChunks.map(c => <option key={c.index} value={c.index}>{c.label}</option>)}</select>}<button data-pm-action="save-pdf" onClick={()=>handleExportPDF('FULL_BATCH')} disabled={exportStatus.active || printBusy || orders.length === 0} className="pm-secondary-btn"><PMIcon name="download"/> Save PDF</button><button data-pm-action="print" onClick={()=>handlePrint('FULL_BATCH')} disabled={orders.length === 0 || printBusy || exportStatus.active} className="pm-primary-btn"><PMIcon name="printer"/> พิมพ์</button>
+                        <details><summary className="pm-ghost-btn cursor-pointer">เพิ่มเติม</summary><button onClick={handleClearActiveBatch} disabled={orders.length===0 || loadingStatus.active} className="pm-ghost-btn"><PMIcon name="refresh"/> ล้างออเดอร์</button></details>
+                        <button data-pm-action="save-pdf" onClick={()=>handleExportPDF('FULL_BATCH')} disabled={exportStatus.active || printBusy || orders.length === 0} className="pm-secondary-btn"><PMIcon name="download"/> Save PDF ทั้งหมด {reviewSummary.total} ใบ</button><button data-pm-action="print" onClick={()=>handlePrint('FULL_BATCH')} disabled={orders.length === 0 || printBusy || exportStatus.active} className={exceptionRows.length > 0 ? "pm-secondary-btn" : "pm-primary-btn"}><PMIcon name="printer"/> พิมพ์ {reviewSummary.total} ใบ</button>
                       </div>
                     </div>
 
                     <div className="grid grid-cols-2 md:grid-cols-5 gap-2 mb-4">
                       {[
                         ['ALL','ทั้งหมด',reviewSummary.total,'blue'],['READY','พร้อมพิมพ์',reviewSummary.ready,'green'],['REVIEW_SKU','ตรวจสอบ SKU',reviewSummary.reviewSku,'amber'],['REVIEW_QTY','ตรวจสอบ Qty',reviewSummary.reviewQty,'red'],['UNMAPPED','ยังไม่ตั้งชื่อ',reviewSummary.unmapped,'slate']
-                      ].map(([status,label,value,tone])=><button key={status} onClick={()=>setReviewStatus(status)} className={`pm-summary-btn ${reviewStatus===status?'pm-summary-selected':''}`}><PMMetric label={label} value={value} tone={tone} compact /></button>)}
+                      ].map(([status,label,value,tone])=><button key={status} onClick={()=>setReviewStatus(status)} className={`pm-summary-btn ${reviewStatus===status?'pm-summary-selected':''}`}><PMMetric label={label} value={value} tone={tone} compact /></button>)}<p className="text-xs text-slate-500">หนึ่งใบอาจมีปัญหาหลายประเภท จึงนับได้หลายช่อง</p>
                     </div>
 
                     {exceptionMode && <div data-pm-exception-mode className="pm-exception-mode-banner mb-4"><PMIcon name="alert" className="w-5 h-5 text-amber-600 shrink-0"/><div className="flex-1"><div className="text-sm font-black text-amber-900">โหมดตรวจปัญหา • {exceptionRows.length} รายการ</div><div className="text-[11px] font-semibold text-amber-700/70">ซ่อนรายการพร้อมพิมพ์ชั่วคราว เพื่อโฟกัสเฉพาะ Order ที่ต้องตัดสินใจ</div></div><button onClick={()=>setExceptionMode(false)} className="pm-secondary-btn">ออกจากโหมดตรวจปัญหา</button></div>}
@@ -4742,7 +4762,7 @@
 
                     {exceptionRows.length>0&&(
                       <div className="pm-card p-4 mb-4">
-                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-3"><div><div className="pm-section-kicker">รายการที่ต้องตรวจ</div><div className="text-sm font-black text-slate-900">{filteredExceptionRows.length} รายการที่ต้องตัดสินใจ</div></div><div className="flex flex-wrap gap-2"><button onClick={openExceptionMode} className="pm-warning-btn">โหมดตรวจปัญหา</button><select value={exceptionType} onChange={(e)=>setExceptionType(e.target.value)} className="pm-select !py-2"><option value="ALL">ทุก Exception</option><option value="REVIEW_QTY">Qty</option><option value="REVIEW_SKU">SKU</option><option value="UNMAPPED">Unmapped</option></select><input value={exceptionSearch} onChange={(e)=>setExceptionSearch(e.target.value)} placeholder="ค้นหา Exception" className="pm-input !py-2 w-[190px]"/></div></div>
+                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-3"><div><div className="pm-section-kicker">รายการที่ต้องตรวจ (ตัวกรองคิวแยกจากรายการด้านล่าง)</div><div className="text-sm font-black text-slate-900">{filteredExceptionRows.length} รายการที่ต้องตัดสินใจ</div></div><div className="flex flex-wrap gap-2"><button onClick={openExceptionMode} className="pm-warning-btn">โหมดตรวจปัญหา</button><select value={exceptionType} onChange={(e)=>setExceptionType(e.target.value)} className="pm-select !py-2"><option value="ALL">ทุก Exception</option><option value="REVIEW_QTY">Qty</option><option value="REVIEW_SKU">SKU</option><option value="UNMAPPED">Unmapped</option></select><input value={exceptionSearch} onChange={(e)=>setExceptionSearch(e.target.value)} placeholder="ค้นหา Exception" className="pm-input !py-2 w-[190px]"/></div></div>
                         {currentException?<div className="rounded-xl border border-amber-200 bg-amber-50/55 p-3 flex flex-col xl:flex-row xl:items-center gap-3"><div className="flex-1 min-w-0"><div className="text-[10px] font-black text-amber-700">{safeExceptionCursor+1} / {filteredExceptionRows.length} • {(currentException.types||[]).join(' + ')}</div><div className="text-xs font-bold text-slate-700 mt-1 truncate">{currentException.order?.tracking||currentException.order?.orderId||'Order'}</div></div><div className="flex gap-2"><button onClick={()=>moveExceptionCursor(-1)} disabled={safeExceptionCursor<=0} className="pm-page-btn" title="ก่อนหน้า" aria-label="ก่อนหน้า">‹</button><button onClick={()=>moveExceptionCursor(1)} disabled={safeExceptionCursor>=filteredExceptionRows.length-1} className="pm-page-btn" title="ถัดไป" aria-label="ถัดไป">›</button><button onClick={()=>openExceptionInTable(currentException)} className="pm-secondary-btn">เปิดในรายการ</button><button data-pm-action="review-exception" onClick={()=>handleReviewException(currentException)} className="pm-primary-btn">ตรวจรายการ</button></div></div>:<div className="text-xs font-bold text-slate-400 py-3">ไม่มี Exception ที่ตรงกับตัวกรอง</div>}
                       </div>
                     )}
@@ -4752,7 +4772,7 @@
                     ):ReviewDisplayOrders.length===0?(
                       <PMEmptyState icon="search" title="ไม่พบรายการที่ตรงกับตัวกรอง" body="ลองล้างคำค้นหา หรือเลือกสถานะ / แพลตฟอร์มอื่น" />
                     ):previewMode==='table'?(
-                      <div className="pm-card overflow-x-auto"><table className="pm-table min-w-[820px]"><thead><tr><th>Order / Platform</th><th>สถานะ</th><th className="text-center">Qty</th><th>ชื่อภายใน</th><th className="text-right">Action</th></tr></thead><tbody>{visibleReviewDisplayOrders.map(order=>{const flags=getReviewFlags(order);const row=exceptionRows.find(item=>item.order?.id===order.id);return <tr key={order.id}><td><div className="font-mono text-xs font-bold text-slate-700">{order.tracking||order.orderId||order.id}</div><div data-pm-source-reference className="text-[9px] font-semibold text-slate-400 mt-1">{order.sourceFileName ? `${order.sourceFileName}${order.sourcePage ? ` • หน้า ${order.sourcePage}` : ''}` : '-'}</div><PMStatusPill tone={order.platform==='TIKTOK'?'dark':'orange'}>{order.platform==='TIKTOK'?'TikTok':'Shopee'}</PMStatusPill></td><td><div className="flex flex-wrap gap-1">{flags.ready&&<PMStatusPill tone="green">พร้อมพิมพ์</PMStatusPill>}{flags.hasSkuReview&&<PMStatusPill tone="amber">ตรวจสอบ SKU</PMStatusPill>}{flags.hasQtyReview&&<PMStatusPill tone="red">ตรวจสอบ Qty</PMStatusPill>}{flags.hasUnmapped&&<PMStatusPill tone="slate">ยังไม่ตั้งชื่อ</PMStatusPill>}</div></td><td className="text-center font-black text-slate-700">{order.originalQty||(order.parsedItems||[]).reduce((sum,item)=>sum+(Number(item.qty)||0),0)||'-'}</td><td><div className="space-y-1">{(order.displayItems||[]).map((text,idx)=><div key={idx} className={`text-xs font-black ${text.includes('ตรวจสอบ')||text.includes('ยังไม่ตั้งชื่อ')?'text-red-600':'text-blue-700'}`}>{text}</div>)}</div></td><td><div className="flex justify-end gap-1">{row&&<button data-pm-action="review-exception" onClick={()=>handleReviewException(row)} className="pm-secondary-btn !py-2 !px-3">ตรวจรายการ</button>}</div></td></tr>})}</tbody></table></div>
+                      <div className="pm-card overflow-x-auto"><table className="pm-table min-w-[820px]"><thead><tr><th>Order / Platform</th><th>สถานะ</th><th className="text-center">Qty</th><th>ชื่อภายใน</th><th className="text-right">Action</th></tr></thead><tbody>{visibleReviewDisplayOrders.map(order=>{const flags=getReviewFlags(order);const row=exceptionRows.find(item=>item.order?.id===order.id);return <tr key={order.id}><td><div className="font-mono text-xs font-bold text-slate-700">{order.tracking||order.orderId||order.id}</div><div data-pm-source-reference className="text-[9px] font-semibold text-slate-400 mt-1">{order.sourceFileName ? `${order.sourceFileName}${order.sourcePage ? ` • หน้า ${order.sourcePage}` : ''}` : '-'}</div><PMStatusPill tone={order.platform==='TIKTOK'?'dark':'orange'}>{order.platform==='TIKTOK'?'TikTok':'Shopee'}</PMStatusPill></td><td><div className="flex flex-wrap gap-1">{readySet.has(order)&&<PMStatusPill tone="green">พร้อมพิมพ์</PMStatusPill>}{flags.hasSkuReview&&<PMStatusPill tone="amber">ตรวจสอบ SKU</PMStatusPill>}{flags.hasQtyReview&&<PMStatusPill tone="red">ตรวจสอบ Qty</PMStatusPill>}{flags.hasUnmapped&&<PMStatusPill tone="slate">ยังไม่ตั้งชื่อ</PMStatusPill>}</div></td><td className="text-center font-black text-slate-700">{order.originalQty||(order.parsedItems||[]).reduce((sum,item)=>sum+(Number(item.qty)||0),0)||'-'}</td><td><div className="space-y-1">{(order.displayItems||[]).map((text,idx)=><div key={idx} className={`text-xs font-black ${text.includes('ตรวจสอบ')||text.includes('ยังไม่ตั้งชื่อ')?'text-red-600':'text-blue-700'}`}>{text}</div>)}</div></td><td><div className="flex justify-end gap-1">{row&&<button data-pm-action="review-exception" onClick={()=>handleReviewException(row)} className="pm-secondary-btn !py-2 !px-3">ตรวจรายการ</button>}</div></td></tr>})}</tbody></table></div>
                     ):(
                       <div data-pm-review-preview="grid" data-pm-review-layout="hybrid-grid" className="pm-review-grid">
                         {visibleReviewDisplayOrders.map((order,index)=>{const displayIndex=(reviewPage-1)*reviewPageSize+index;const flags=getReviewFlags(order);const row=exceptionRows.find(item=>item.order?.id===order.id);const totalQty=order.originalQty||(order.parsedItems||[]).reduce((sum,item)=>sum+(Number(item.qty)||0),0)||'-';return <article key={order.id} data-pm-review-preview-item className="pm-card pm-review-grid-card">
@@ -4762,7 +4782,7 @@
                               <div className="mt-2 text-[9px] uppercase tracking-[.11em] font-black text-slate-400">Order / Tracking</div>
                               <div className="font-mono text-xs font-black text-slate-800 break-all mt-0.5">{order.tracking||order.orderId||order.id}</div><div data-pm-source-reference className="text-[9px] font-semibold text-slate-400 mt-1">{order.sourceFileName ? `${order.sourceFileName}${order.sourcePage ? ` • หน้า ${order.sourcePage}` : ''}` : '-'}</div>
                             </div>
-                            <div className="flex flex-wrap justify-end gap-1 max-w-[150px]">{flags.ready&&<PMStatusPill tone="green">พร้อมพิมพ์</PMStatusPill>}{flags.hasSkuReview&&<PMStatusPill tone="amber">ตรวจสอบ SKU</PMStatusPill>}{flags.hasQtyReview&&<PMStatusPill tone="red">ตรวจสอบ Qty</PMStatusPill>}{flags.hasUnmapped&&<PMStatusPill tone="slate">ยังไม่ตั้งชื่อ</PMStatusPill>}</div>
+                            <div className="flex flex-wrap justify-end gap-1 max-w-[150px]">{readySet.has(order)&&<PMStatusPill tone="green">พร้อมพิมพ์</PMStatusPill>}{flags.hasSkuReview&&<PMStatusPill tone="amber">ตรวจสอบ SKU</PMStatusPill>}{flags.hasQtyReview&&<PMStatusPill tone="red">ตรวจสอบ Qty</PMStatusPill>}{flags.hasUnmapped&&<PMStatusPill tone="slate">ยังไม่ตั้งชื่อ</PMStatusPill>}</div>
                           </div>
                           <div className="pm-review-grid-stage"><LabelCard order={order} thermalMode={thermalMode} /></div>
                           <div data-pm-review-card-details className="pm-review-grid-details">
@@ -4775,7 +4795,7 @@
                     )}
 
                     {ReviewDisplayOrders.length>0&&<div className="pm-pagination mt-4"><div className="text-[11px] font-bold text-slate-400">หน้า {reviewPage} / {reviewDisplayPageCount} • แสดง {visibleReviewDisplayOrders.length} รายการ</div><div className="flex items-center gap-2"><select value={reviewPageSize} onChange={(e)=>{setReviewPageSize(Number(e.target.value));setReviewPage(1);}} className="pm-select !py-1.5"><option value="12">12/หน้า</option><option value="24">24/หน้า</option><option value="48">48/หน้า</option></select><button disabled={reviewPage<=1} onClick={()=>setReviewPage(p=>Math.max(1,p-1))} className="pm-page-btn">‹</button><button disabled={reviewPage>=reviewDisplayPageCount} onClick={()=>setReviewPage(p=>Math.min(reviewDisplayPageCount,p+1))} className="pm-page-btn">›</button></div></div>}
-                    {orders.length>0&&<div data-pm-review-action-dock className="pm-review-action-wrap no-print"><div data-pm-review-action-bar className="pm-review-action-bar"><div className="min-w-0"><div className="text-sm font-black text-slate-900">Batch ทั้งหมด {reviewSummary.total} รายการ</div><div className="text-[10px] font-semibold text-slate-400 mt-0.5">{exceptionRows.length>0?`มี ${exceptionRows.length} รายการสำหรับตรวจเพิ่มเติม • ไม่บล็อกการพิมพ์`:'ไม่มีรายการต้องตรวจ'} • พิมพ์ทั้ง Batch ครั้งแรกจะถามยืนยันก่อนตั้งสถานะพิมพ์แล้ว (พิมพ์เฉพาะที่พร้อมและการพิมพ์ซ้ำไม่ตั้งสถานะ) • Save PDF ส่งออกไฟล์ PDF เท่านั้น ไม่ตั้งสถานะพิมพ์แล้ว • ระบบไม่ยืนยันว่ากระดาษออกจากเครื่องพิมพ์จริง</div></div><div className="flex flex-wrap gap-2 items-center">{printChunks.length>0&&<select aria-label="เลือกชุดหน้าสำหรับพิมพ์" value={safePrintChunkIndex} onChange={(e)=>setPrintChunkIndex(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))} className="pm-input !w-auto !py-2 !px-3 text-xs font-black"><option value="ALL">ทั้งหมด ({MappedOrders.length} ใบ)</option>{printChunks.map(c=><option key={c.index} value={c.index}>{c.label}</option>)}</select>}{exceptionRows.length>0&&<button onClick={openExceptionMode} className="pm-secondary-btn"><PMIcon name="alert"/> ตรวจ {exceptionRows.length} รายการ</button>}<button onClick={()=>handleExportPDF('FULL_BATCH')} disabled={exportStatus.active||printBusy||orders.length===0} className="pm-secondary-btn"><PMIcon name="download"/> Save PDF</button><button data-pm-action="print-ready" onClick={()=>handlePrint('READY_ONLY')} disabled={orders.length===0||exportStatus.active||printBusy||reviewSummary.ready===0} className="pm-secondary-btn"><PMIcon name="printer"/> พิมพ์เฉพาะที่พร้อม {reviewSummary.ready} ใบ</button><button onClick={()=>handlePrint('FULL_BATCH')} disabled={orders.length===0||exportStatus.active||printBusy} className="pm-primary-btn"><PMIcon name="printer"/> พิมพ์ {reviewSummary.total} ใบ</button></div></div></div>}
+                    {orders.length>0&&<div data-pm-review-action-dock className="pm-review-action-wrap no-print"><div data-pm-review-action-bar className="pm-review-action-bar"><div className="min-w-0"><div className="text-sm font-black text-slate-900">Batch ทั้งหมด {reviewSummary.total} รายการ</div><div className="text-[10px] font-semibold text-slate-400 mt-0.5">{exceptionRows.length>0?`มี ${exceptionRows.length} รายการสำหรับตรวจเพิ่มเติม • ไม่บล็อกการพิมพ์`:'ไม่มีรายการต้องตรวจ'} • พิมพ์ทั้ง Batch ครั้งแรกจะถามยืนยันก่อนตั้งสถานะพิมพ์แล้ว (พิมพ์เฉพาะที่พร้อมและการพิมพ์ซ้ำไม่ตั้งสถานะ) • Save PDF ส่งออกไฟล์ PDF เท่านั้น ไม่ตั้งสถานะพิมพ์แล้ว • ระบบไม่ยืนยันว่ากระดาษออกจากเครื่องพิมพ์จริง</div></div><div className="flex flex-wrap gap-2 items-center">{exceptionRows.length>0&&<button onClick={openExceptionMode} className="pm-primary-btn"><PMIcon name="alert"/> ตรวจ {exceptionRows.length} รายการ</button>}<button onClick={()=>handleExportPDF('FULL_BATCH')} disabled={exportStatus.active||printBusy||orders.length===0} className="pm-secondary-btn"><PMIcon name="download"/> Save PDF ทั้งหมด {reviewSummary.total} ใบ</button><button onClick={()=>handleExportPDF('READY_ONLY')} disabled={exportStatus.active||printBusy||reviewSummary.ready===0} className="pm-secondary-btn"><PMIcon name="download"/> Save PDF เฉพาะที่พร้อม {reviewSummary.ready} ใบ</button><button data-pm-action="print-ready" onClick={()=>handlePrint('READY_ONLY')} disabled={orders.length===0||exportStatus.active||printBusy||reviewSummary.ready===0} className="pm-secondary-btn"><PMIcon name="printer"/> พิมพ์เฉพาะที่พร้อม {reviewSummary.ready} ใบ</button><button onClick={()=>handlePrint('FULL_BATCH')} disabled={orders.length===0||exportStatus.active||printBusy} className={exceptionRows.length > 0 ? "pm-secondary-btn" : "pm-primary-btn"}><PMIcon name="printer"/> {exceptionRows.length > 0 ? "พิมพ์รวมใบที่ยังไม่ตรวจ" : "พิมพ์"} {reviewSummary.total} ใบ</button></div></div></div>}
                   </section>
                 )}
 
