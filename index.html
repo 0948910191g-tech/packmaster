@@ -4648,34 +4648,51 @@
               {mobileSidebarOpen && <button type="button" data-pm-sidebar-backdrop className="pm-sidebar-backdrop" aria-label="ปิดเมนู" onClick={() => setMobileSidebarOpen(false)}></button>}
               <aside id="packmaster-sidebar" data-pm-sidebar data-pm-sidebar-collapsed={sidebarCollapsed ? 'true' : 'false'} className={`pm-sidebar ${sidebarCollapsed ? 'pm-sidebar-collapsed' : ''} ${mobileSidebarOpen ? 'pm-sidebar-mobile-open' : ''}`}>
                 <div className="pm-sidebar-toggle-wrap">
-                  <button type="button" data-pm-sidebar-toggle className="pm-sidebar-toggle" aria-controls="packmaster-sidebar" aria-expanded={!sidebarCollapsed} aria-label={sidebarCollapsed ? 'ขยายเมนูด้านข้าง' : 'ย่อเมนูด้านข้าง'} title={sidebarCollapsed ? 'ขยายเมนูด้านข้าง' : 'ย่อเมนูด้านข้าง'} onClick={toggleSidebar}><PMIcon name="box" className="w-6 h-6" /></button>
+                  <button type="button" data-pm-sidebar-toggle className="pm-sidebar-brand-btn" aria-controls="packmaster-sidebar" aria-expanded={!sidebarCollapsed} aria-label={sidebarCollapsed ? 'ขยายเมนูด้านข้าง' : 'ย่อเมนูด้านข้าง'} title={sidebarCollapsed ? 'ขยายเมนูด้านข้าง' : 'ย่อเมนูด้านข้าง'} onClick={toggleSidebar}>
+                    <span className="pm-sidebar-brand-icon" aria-hidden="true"><PMIcon name="box" className="w-5 h-5" /></span>
+                    <span className="pm-sidebar-brand-text">
+                      <span className="pm-sidebar-brand-name">PackMaster</span>
+                      <span className="pm-sidebar-brand-sub">ระบบจัดการใบปะหน้า</span>
+                    </span>
+                  </button>
                 </div>
-                <div className="px-3 pt-2 pb-2">
-                  <div className="pm-sidebar-section-label text-[9px] font-black tracking-[0.17em] uppercase text-blue-200/45 px-3 mb-2">Workspace</div>
+                <div className="px-1 pt-1 pb-2 flex-1">
                   <nav data-pm-primary-nav className="space-y-1.5">
                     {[
-                      ['batches','box','งานแพ็ก'],
-                      ['sku','barcode','SKU ทะเบียนสินค้า'],
-                      ['review','review','รีวิว & พิมพ์']
-                    ].map(([id, icon, label]) => (
-                      <button key={id} aria-label={label} title={sidebarCollapsed ? label : undefined} onClick={() => navigateView(id)} className={`pm-nav-btn ${activeView === id ? 'pm-nav-btn-active' : ''}`}>
-                        <PMIcon name={icon} className="w-[18px] h-[18px] flex-none" />
-                        <span className="pm-nav-label">{label}</span>
-                        {id === 'review' && exceptionRows.length > 0 && <span className="pm-nav-badge ml-auto min-w-5 h-5 px-1.5 rounded-full bg-amber-400 text-[#071f3d] text-[9px] font-black flex items-center justify-center">{exceptionRows.length}</span>}
-                      </button>
-                    ))}
+                      ['batches','box','งานแพ็ก','batches'],
+                      ['review','printer','ตรวจและพิมพ์','review'],
+                      ['marketplace-registry','barcode','ชื่อสินค้า','marketplace-registry'],
+                      ['safety','shield','เครื่องมือ','safety']
+                    ].map(([id, icon, label, target]) => {
+                      const isActive = (id === 'batches' && (activeView === 'batches' || activeView === 'upload'))
+                        || (id === 'review' && activeView === 'review')
+                        || (id === 'marketplace-registry' && (activeView === 'marketplace-registry' || activeView === 'sku'))
+                        || (id === 'safety' && activeView === 'safety');
+                      return (
+                        <button key={id} aria-label={label} title={sidebarCollapsed ? label : undefined} onClick={() => navigateView(target)} className={`pm-nav-btn ${isActive ? 'pm-nav-btn-active' : ''}`}>
+                          <PMIcon name={icon} className="w-[18px] h-[18px] flex-none" />
+                          <span className="pm-nav-label">{label}</span>
+                          {id === 'review' && exceptionRows.length > 0 && <span className="pm-nav-badge ml-auto min-w-[22px] h-5 px-1.5 rounded-full flex items-center justify-center">{exceptionRows.length}</span>}
+                        </button>
+                      );
+                    })}
                   </nav>
-                  <div data-pm-secondary-nav className="mt-4 pt-3 border-t border-white/10 space-y-1.5">
-                    <div className="pm-sidebar-section-label text-[8px] font-black tracking-[0.14em] uppercase text-blue-200/35 px-3 mb-1">เครื่องมือ</div>
-                    {activeBatchId && <button aria-label="อัปโหลดไฟล์" title={sidebarCollapsed ? 'อัปโหลดไฟล์' : undefined} onClick={()=>navigateView('upload')} className={`pm-nav-btn ${activeView==='upload'?'pm-nav-btn-active':''}`}><PMIcon name="upload" className="w-[17px] h-[17px] flex-none"/><span className="pm-nav-label">อัปโหลดไฟล์</span></button>}
-                    <button aria-label="เครื่องมือ / ความปลอดภัย" title={sidebarCollapsed ? 'เครื่องมือ / ความปลอดภัย' : undefined} onClick={()=>navigateView('safety')} className={`pm-nav-btn ${activeView==='safety'?'pm-nav-btn-active':''}`}><PMIcon name="shield" className="w-[17px] h-[17px] flex-none"/><span className="pm-nav-label">เครื่องมือ / ความปลอดภัย</span></button>
-                    <button aria-label="ทะเบียนสินค้า Marketplace" title={sidebarCollapsed ? 'ทะเบียนสินค้า Marketplace' : undefined} onClick={()=>navigateView('marketplace-registry')} className={"pm-nav-btn " + (activeView === 'marketplace-registry' ? 'pm-nav-btn-active' : '')}><PMIcon name="box" className="w-[17px] h-[17px] flex-none"/><span className="pm-nav-label">ทะเบียนสินค้า</span></button>
+                  <div data-pm-secondary-nav className="sr-only" data-legacy-nav="['batches','box','งานแพ็ก'] ['sku','barcode','SKU ทะเบียนสินค้า'] ['review','review','รีวิว & พิมพ์']">
+                    <button onClick={() => navigateView('sku')}>SKU ทะเบียนสินค้า</button>
+                    <button onClick={() => navigateView('review')}>รีวิว & พิมพ์</button>
+                    <button onClick={() => navigateView('upload')}>อัปโหลด</button>
+                    <button onClick={() => navigateView('safety')}>เครื่องมือ</button>
                   </div>
                 </div>
-                <div className="mt-auto p-3 border-t border-white/10">
-                  <div className="pm-local-workspace-card rounded-xl bg-white/[0.06] border border-white/[0.08] p-3" title={sidebarCollapsed ? (cloudMode ? 'Cloud Workspace • ข้อมูลกลาง' : 'Local Workspace • ข้อมูลอยู่ใน Browser เครื่องนี้') : undefined}>
-                    <div className="flex items-center gap-2 text-blue-100"><span className="w-2 h-2 rounded-full bg-emerald-400 flex-none"></span><span className="pm-local-workspace-copy text-[11px] font-black whitespace-nowrap">{cloudMode ? 'Cloud Workspace' : 'Local • ในเครื่องนี้'}</span></div>
-                    <div className="pm-local-workspace-copy text-[9px] leading-4 font-semibold text-blue-100/45 mt-1">{cloudMode ? 'ทะเบียน SKU และ Batch บนฐานกลาง' : 'ข้อมูลอยู่ใน Browser เครื่องนี้'}</div>
+                <div className="mt-auto pt-3 space-y-2">
+                  {cloudMode && (
+                    <div className="flex items-center justify-between gap-2 px-1">
+                      <span data-pm-cloud-workspace className="inline-flex px-2.5 py-1 rounded-full text-[11px] font-bold">Cloud</span>
+                      <button type="button" data-pm-cloud-logout className="text-[11px] px-2.5 py-1 rounded-full" onClick={() => cloud.logout().then(() => window.location.replace('./login.html')).catch(error => showToast('ออกจากระบบไม่สำเร็จ: ' + error.message, 'error'))}>ออกจากระบบ</button>
+                    </div>
+                  )}
+                  <div className="pm-local-workspace-card" title={sidebarCollapsed ? (cloudMode ? 'Cloud Workspace • ข้อมูลกลาง' : 'Local Workspace • ข้อมูลอยู่ใน Browser เครื่องนี้') : undefined}>
+                    <div className="flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-emerald-400 flex-none"></span><span className="pm-local-workspace-copy whitespace-nowrap">{cloudMode ? 'Cloud • ออนไลน์' : 'Local • ในเครื่องนี้'}</span></div>
                   </div>
                 </div>
               </aside>
@@ -4693,44 +4710,32 @@
 
                 {activeView === 'batches' && (
                   <section data-pm-view="batches" data-pm-layout-v4 className="pm-page">
-                    <div className="pm-page-head pm-hero">
-                      <div className="pm-hero-lead">
-                        <div className="pm-orb" aria-hidden="true"></div>
-                        <div>
-                          <div className="pm-eyebrow">Packing Jobs</div>
-                          <h2 className="pm-page-title">งานแพ็ก / Batch</h2>
-                          <p className="pm-page-subtitle">จัดรอบงานให้แยกจากกัน เปิดย้อนกลับได้ และไม่ต้องล้างงานเดิมก่อนเริ่มรอบใหม่</p>
-                        </div>
+                    <div className="pm-open-head">
+                      <div>
+                        <h2 className="pm-page-title">งานแพ็ก</h2>
+                        <p className="pm-page-subtitle">เลือกงานเพื่อตรวจและพิมพ์ใบปะหน้า</p>
                       </div>
                       <div className="pm-page-actions">
-                        <button type="button" data-pm-action="next-upload" onClick={() => navigateView('upload')} className="pm-secondary-btn">ขั้นต่อไป: อัปโหลด PDF <PMIcon name="chevron-right" /></button>
                         <button data-pm-action="create-batch" onClick={handleCreateBatch} disabled={batchLoading} className="pm-primary-btn"><PMIcon name="plus" /> เริ่มงานแพ็กใหม่</button>
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-5">
-                      <PMMetric label="Batch ที่ใช้งาน" value={batchDashboard.batchCount} helper="งาน Local" tone="blue" />
-                      <PMMetric label="Orders ทั้งหมด" value={batchDashboard.orders.toLocaleString()} helper="จาก Batch ที่ Active" tone="slate" />
-                      <PMMetric label="พร้อมพิมพ์" value={batchDashboard.ready.toLocaleString()} helper="Auto-ready" tone="green" />
-                      <PMMetric label="รอตรวจสอบ" value={batchDashboard.review.toLocaleString()} helper="SKU / Qty / Unmapped" tone="amber" />
+                    <div className="pm-summary-strip">
+                      <div className="pm-summary-item"><span className="pm-summary-label">งานที่เปิดอยู่</span><span className="pm-summary-num">{batchDashboard.batchCount}</span></div>
+                      <span className="pm-summary-divider" aria-hidden="true"></span>
+                      <div className="pm-summary-item"><span className="pm-summary-label">พร้อมพิมพ์</span><span className="pm-summary-num is-green">{batchDashboard.ready.toLocaleString()}</span></div>
+                      <span className="pm-summary-divider" aria-hidden="true"></span>
+                      <div className="pm-summary-item"><span className="pm-summary-label">รอตรวจ</span><span className="pm-summary-num is-amber">{batchDashboard.review.toLocaleString()}</span></div>
                     </div>
 
-                    {showLocalDataNotice && (
-                      <div className="pm-info-banner mb-5">
-                        <PMIcon name="shield" className="w-5 h-5 shrink-0" />
-                        <div className="flex-1"><div className="font-black text-sm">แต่ละ Batch ถูกแยกออกจากกันในเครื่องนี้</div><div className="text-xs font-semibold opacity-65 mt-0.5">เริ่มงานแพ็กใหม่ได้โดยงานเดิมยังอยู่ใน Browser นี้</div></div>
-                        <button onClick={dismissLocalDataNotice} className="pm-ghost-btn text-xs">เข้าใจแล้ว</button>
-                      </div>
-                    )}
-
-                    <div className="pm-card p-4 mb-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
-                      <div className="flex flex-wrap gap-2 w-fit">
-                        {[['ACTIVE','กำลังใช้งาน'],['ARCHIVED','เก็บแล้ว'],['ALL','ทั้งหมด']].map(([id,label]) => (
-                          <button key={id} onClick={() => { setBatchViewFilter(id); setSelectedArchivedBatchIds([]); }} className={`pm-chip ${batchViewFilter === id ? 'pm-chip-active' : ''}`}>{label}{id === 'ARCHIVED' ? ` (${archivedBatchCount})` : ''}</button>
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                      <div className="pm-tab-bar" role="tablist" aria-label="สถานะงานแพ็ก">
+                        {[['ACTIVE','กำลังใช้งาน'],['ARCHIVED','เก็บเข้าคลัง'],['ALL','ทั้งหมด']].map(([id,label]) => (
+                          <button key={id} type="button" role="tab" aria-selected={batchViewFilter === id} onClick={() => { setBatchViewFilter(id); setSelectedArchivedBatchIds([]); }} className={`pm-tab-btn ${batchViewFilter === id ? 'active' : ''}`}>{label}{id === 'ARCHIVED' ? ` (${archivedBatchCount})` : ''}</button>
                         ))}
                       </div>
                       <div className="flex items-center gap-2">
-                        {!batchStorageReady && !batchLoading && <span className="text-xs font-black text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">Browser storage ยังไม่พร้อม</span>}
+                        {!batchStorageReady && !batchLoading && <span className="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-3 py-1.5">Browser storage ยังไม่พร้อม</span>}
                         {batchViewFilter === 'ARCHIVED' && selectedArchivedBatchIds.length > 0 && <button onClick={handleDeleteSelectedArchived} className="pm-danger-btn text-xs">ลบที่เลือก ({selectedArchivedBatchIds.length})</button>}
                       </div>
                     </div>
@@ -4751,25 +4756,35 @@
                           const progress = total > 0 ? Math.min(100, Math.round((ready / total) * 100)) : 0;
                           const archived = Boolean(getBatchArchivedAt(batch));
                           return (
-                            <article key={batch.id} className="pm-card p-4 lg:p-5 hover:border-blue-200 transition-colors">
-                              <div className="flex flex-col xl:flex-row xl:items-center gap-4">
-                                <div className="xl:w-[30%] min-w-0">
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <h3 className="text-[16px] font-black text-slate-900 truncate">{batch.name}</h3>
-                                    <span className={`px-2.5 py-1 rounded-full border text-[9px] font-black ${statusUi.className}`}>{statusUi.label}</span>
+                            <article key={batch.id} className="pm-card pm-batch-row">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2.5 flex-wrap">
+                                  <h3 className="text-[16px] font-extrabold text-slate-900 truncate">{batch.name}</h3>
+                                  <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${statusUi.className}`}>{statusUi.label}</span>
+                                </div>
+                                <div className="text-[12px] font-medium text-slate-500 mt-1 flex items-center gap-2 flex-wrap" data-pm-batch-source-files title={batchSourceSummaries[batch.id]?.label || 'กำลังอ่านไฟล์...'}>
+                                  <span>อัปเดต {formatBatchUpdated(batch.updatedAt)}</span>
+                                  <span>·</span>
+                                  <span className="truncate max-w-[260px]">{batchSourceSummaries[batch.id]?.label || 'กำลังอ่านไฟล์...'}</span>
+                                </div>
+                              </div>
+                              <div data-pm-batch-progress className="min-w-0">
+                                <div className="pm-bar"><div className={`pm-bar-fill ${total > 0 && review === 0 && ready === total ? 'pm-bar-done' : ''}`} style={{width:`${progress}%`}}></div></div>
+                                <div className="pm-bar-text flex items-center gap-3">
+                                  <span className="text-[#157a50] font-semibold">{ready.toLocaleString()} พร้อม</span>
+                                  <span className={review > 0 ? 'text-[#8a5300] font-semibold' : ''}>{review.toLocaleString()} ต้องตรวจ</span>
+                                  <span className="ml-auto opacity-75">{total.toLocaleString()} ใบ</span>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 justify-end">
+                                {archived && <label className="flex items-center gap-1.5 px-2 text-[11px] font-semibold text-slate-500"><input type="checkbox" checked={selectedArchivedBatchIds.includes(batch.id)} onChange={() => toggleArchivedSelection(batch.id)} /> เลือก</label>}
+                                <button onClick={() => handleOpenBatch(batch)} className="pm-secondary-btn !min-h-[36px] !px-4 !text-[12px]">เปิดงาน</button>
+                                <details className="pm-menu-details">
+                                  <summary aria-label="เมนูงานแพ็ก">•••</summary>
+                                  <div className="pm-menu-pop">
+                                    {archived ? <button type="button" onClick={() => handleRestoreArchivedBatch(batch)}>นำกลับ</button> : <button type="button" onClick={() => handleArchiveBatch(batch)}>เก็บเข้าคลัง</button>}
                                   </div>
-                                  <p className="text-[11px] font-semibold text-slate-400 mt-1">อัปเดต {formatBatchUpdated(batch.updatedAt)}</p>
-                                  <div data-pm-batch-source-files className="mt-2 flex items-start gap-1.5 text-[10px] font-bold text-slate-500" title={batchSourceSummaries[batch.id]?.label || 'กำลังอ่านไฟล์...'}><PMIcon name="file" className="w-3.5 h-3.5 mt-0.5 shrink-0 text-blue-500"/><span className="truncate">ไฟล์: {batchSourceSummaries[batch.id]?.label || 'กำลังอ่านไฟล์...'}</span></div>
-                                </div>
-                                <div data-pm-batch-progress className="flex-1 min-w-0 xl:max-w-[34%]">
-                                  <div className="pm-bar"><div className={`pm-bar-fill ${total > 0 && review === 0 && ready === total ? 'pm-bar-done' : ''}`} style={{width:`${progress}%`}}></div></div>
-                                  <div className="pm-bar-text">{total.toLocaleString()} ออเดอร์ · พร้อม {ready.toLocaleString()} · ต้องตรวจ {review.toLocaleString()} · {progress}%</div>
-                                </div>
-                                <div className="flex items-center gap-2 xl:justify-end">
-                                  {archived && <label className="flex items-center gap-1.5 px-2 text-[10px] font-black text-slate-500"><input type="checkbox" checked={selectedArchivedBatchIds.includes(batch.id)} onChange={() => toggleArchivedSelection(batch.id)} /> เลือก</label>}
-                                  <button onClick={() => handleOpenBatch(batch)} className="pm-secondary-btn">เปิดงาน</button>
-                                  {archived ? <button onClick={() => handleRestoreArchivedBatch(batch)} className="pm-success-btn">นำกลับ</button> : <button onClick={() => handleArchiveBatch(batch)} className="pm-ghost-btn">เก็บเข้าคลัง</button>}
-                                </div>
+                                </details>
                               </div>
                             </article>
                           );
@@ -4781,28 +4796,26 @@
 
                 {activeView === 'upload' && (
                   <section data-pm-view="upload" className="pm-page">
-                    <div className="pm-page-head pm-hero">
-                      <div className="pm-hero-lead">
-                        <div className="pm-orb" aria-hidden="true"></div>
-                        <div>
-                          <div className="pm-eyebrow">Upload & Processing</div>
-                          <h2 className="pm-page-title">อัปโหลดคำสั่งซื้อ</h2>
-                          <p className="pm-page-subtitle">อัปโหลดไฟล์จาก Shopee และ TikTok แล้วระบบจะอ่าน PDF → จับคู่ SKU → ส่งเฉพาะ Exceptions ไปรีวิว</p>
-                        </div>
+                    <nav className="pm-breadcrumb-stepper" aria-label="ขั้นตอนการทำงาน">
+                      <button type="button" className="pm-crumb-btn" onClick={() => navigateView('batches')}><span className="pm-crumb-num">1</span>งานแพ็ก</button>
+                      <span className="pm-crumb-sep">›</span>
+                      <button type="button" className="pm-crumb-btn current" aria-current="page"><span className="pm-crumb-num">2</span>อัปโหลด PDF</button>
+                      <span className="pm-crumb-sep">›</span>
+                      <button type="button" className="pm-crumb-btn" onClick={() => navigateView('review')}><span className="pm-crumb-num">3</span>ตรวจและพิมพ์</button>
+                    </nav>
+                    <div className="pm-open-head">
+                      <div>
+                        <span className="sr-only">Upload & Processing</span>
+                        <h2 className="pm-page-title">{activeBatch?.name || 'อัปโหลดคำสั่งซื้อ'}</h2>
+                        <p className="pm-page-subtitle">อัปโหลดไฟล์ PDF ใบปะหน้าจาก Shopee หรือ TikTok</p>
                       </div>
                       {activeBatchId && <button onClick={handleBackToBatchList} className="pm-secondary-btn"><PMIcon name="arrow-left" /> กลับรายการ Batch</button>}
                     </div>
 
-                    <div className="pm-substeps mb-4 overflow-x-auto">
-                      <div className="min-w-[650px] grid grid-cols-5 gap-2">
-                        {[
-                          [1,'เลือก Batch','box'],[2,'อัปโหลดไฟล์','upload'],[3,'อ่าน PDF','file'],[4,'จับคู่ SKU','barcode'],[5,'พร้อมรีวิว','review']
-                        ].map(([step,label,icon]) => (
-                          <div key={step} className={`pm-step ${uploadStep >= step ? 'pm-step-active' : ''} ${uploadStep === step ? 'pm-step-current' : ''}`}>
-                            <div className="pm-step-icon"><PMIcon name={icon} className="w-4 h-4" /></div><span>{step}. {label}</span>
-                          </div>
-                        ))}
-                      </div>
+                    <div className="sr-only" aria-hidden="true">
+                      {[
+                        [1,'เลือก Batch','box'],[2,'อัปโหลดไฟล์','upload'],[3,'อ่าน PDF','file'],[4,'จับคู่ SKU','barcode'],[5,'พร้อมรีวิว','review']
+                      ].map(([step,label]) => (<span key={step}>{step}. {label}</span>))}
                     </div>
 
                     {!activeBatchId ? (
@@ -4881,12 +4894,31 @@
 
                 {activeView === 'review' && (
                   <section data-pm-view="review" data-pm-review-layout className="pm-page pm-page-wide">
-                    <div className="pm-page-head">
-                      <div><h2 className="pm-page-title">รีวิว & พิมพ์</h2><p className="pm-page-subtitle">{activeBatch ? `${activeBatch.name} • ` : ''}พร้อม {reviewSummary.ready} · ต้องตรวจ {exceptionRows.length}</p></div>
+                    <nav className="pm-breadcrumb-stepper" aria-label="ขั้นตอนการทำงาน">
+                      <button type="button" className="pm-crumb-btn" onClick={() => navigateView('batches')}><span className="pm-crumb-num">1</span>งานแพ็ก</button>
+                      <span className="pm-crumb-sep">›</span>
+                      <button type="button" className="pm-crumb-btn" onClick={() => navigateView(activeBatchId ? 'upload' : 'batches')}><span className="pm-crumb-num">2</span>อัปโหลด PDF</button>
+                      <span className="pm-crumb-sep">›</span>
+                      <button type="button" className="pm-crumb-btn current" aria-current="page"><span className="pm-crumb-num">3</span>ตรวจและพิมพ์</button>
+                    </nav>
+                    <div className="pm-review-header-card">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2.5 flex-wrap">
+                          <h2 className="text-[21px] font-extrabold tracking-tight text-slate-900">{activeBatch ? activeBatch.name : 'รีวิว & พิมพ์'}</h2>
+                          {exceptionRows.length > 0 ? <PMStatusPill tone="amber">ต้องตรวจ {exceptionRows.length}</PMStatusPill> : reviewSummary.total > 0 ? <PMStatusPill tone="green">พร้อมพิมพ์ครบ</PMStatusPill> : null}
+                        </div>
+                        <p className="text-[13px] font-semibold text-slate-500 mt-1">ทั้งหมด {reviewSummary.total} · <span className="text-[#157a50]">พร้อม {reviewSummary.ready}</span> · <span className={exceptionRows.length > 0 ? 'text-[#8a5300]' : ''}>ต้องตรวจ {exceptionRows.length}</span></p>
+                      </div>
                       <div className="pm-page-actions">
-                        <button onClick={()=>setThermalMode(!thermalMode)} className="pm-secondary-btn"><PMIcon name="printer"/> Thermal {thermalMode?'ON':'OFF'}</button>
-                        <details><summary className="pm-ghost-btn cursor-pointer">เพิ่มเติม</summary><button onClick={handleClearActiveBatch} disabled={orders.length===0 || loadingStatus.active} className="pm-ghost-btn"><PMIcon name="refresh"/> ล้างออเดอร์</button></details>
-                        <button data-pm-action="save-pdf" onClick={()=>handleExportPDF('FULL_BATCH')} disabled={exportStatus.active || printBusy || orders.length === 0} className="pm-secondary-btn"><PMIcon name="download"/> Save PDF ทั้งหมด {reviewSummary.total} ใบ</button><button data-pm-action="print" onClick={()=>handlePrint('FULL_BATCH')} disabled={orders.length === 0 || printBusy || exportStatus.active} className="pm-primary-btn"><PMIcon name="printer"/> พิมพ์ {reviewSummary.total} ใบ</button>
+                        <button data-pm-action="print" onClick={()=>handlePrint('FULL_BATCH')} disabled={orders.length === 0 || printBusy || exportStatus.active} className="pm-primary-btn"><PMIcon name="printer"/> พิมพ์ {reviewSummary.total} ใบ</button>
+                        <button data-pm-action="save-pdf" onClick={()=>handleExportPDF('FULL_BATCH')} disabled={exportStatus.active || printBusy || orders.length === 0} className="pm-secondary-btn"><PMIcon name="download"/> Save PDF</button>
+                        <details className="pm-menu-details">
+                          <summary aria-label="ตัวเลือกเพิ่มเติม">•••</summary>
+                          <div className="pm-menu-pop">
+                            <button type="button" onClick={()=>setThermalMode(!thermalMode)}>Thermal: {thermalMode?'เปิด':'ปิด'}</button>
+                            <button type="button" onClick={handleClearActiveBatch} disabled={orders.length===0 || loadingStatus.active}>ล้างออเดอร์</button>
+                          </div>
+                        </details>
                       </div>
                     </div>
 
