@@ -333,6 +333,41 @@
 
     const PMStatusPill = ({ tone = 'slate', children }) => <span className={`pm-status pm-status-${tone}`}>{children}</span>;
 
+    const PMSelect = ({ value, onChange, options = [], ariaLabel = '', align = 'left', className = '' }) => {
+      const [open, setOpen] = useState(false);
+      const wrapRef = useRef(null);
+      const current = options.find(opt => String(opt.value) === String(value)) || options[0] || { value: '', label: '' };
+      useEffect(() => {
+        if (!open) return undefined;
+        const onDocClick = (e) => { if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false); };
+        const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+        document.addEventListener('mousedown', onDocClick);
+        document.addEventListener('keydown', onKey);
+        return () => { document.removeEventListener('mousedown', onDocClick); document.removeEventListener('keydown', onKey); };
+      }, [open]);
+      return (
+        <div ref={wrapRef} className={`pm-dd ${className}`}>
+          <button type="button" className="pm-dd-trigger" aria-label={ariaLabel} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+            <span className="truncate">{current.label}</span>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          {open && (
+            <div role="listbox" className={`pm-dd-menu ${align === 'right' ? 'align-right' : ''}`}>
+              {options.map(opt => {
+                const selected = String(opt.value) === String(value);
+                return (
+                  <button key={String(opt.value)} type="button" role="option" aria-selected={selected} className={`pm-dd-option ${selected ? 'selected' : ''}`} onClick={() => { onChange(opt.value); setOpen(false); }}>
+                    <span className="truncate">{opt.label}</span>
+                    {selected && <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      );
+    };
+
     const PMMetric = ({ label, value, helper = '', tone = 'slate', compact = false }) => (
       <div className={`pm-metric pm-metric-${tone} ${compact ? 'pm-metric-compact' : ''}`}>
         <div className="pm-metric-head"><span className="pm-metric-chip" aria-hidden="true"><i></i></span><div className="pm-metric-label">{label}</div></div>
@@ -353,6 +388,18 @@
     function App() {
       // Cloud adapter is opt-in; the existing local workspace stays unchanged until cloud setup is verified.
       const cloud = window.PackMasterCloud || null;
+      useEffect(() => {
+        const closeDetails = (e) => {
+          document.querySelectorAll('details.pm-menu-details[open]').forEach(el => {
+            if (!e || e.type === 'keydown' || !el.contains(e.target)) el.removeAttribute('open');
+          });
+        };
+        const onDocClick = (e) => closeDetails(e);
+        const onKey = (e) => { if (e.key === 'Escape') closeDetails(e); };
+        document.addEventListener('mousedown', onDocClick);
+        document.addEventListener('keydown', onKey);
+        return () => { document.removeEventListener('mousedown', onDocClick); document.removeEventListener('keydown', onKey); };
+      }, []);
       const cloudMode = Boolean(cloud?.cloudBatchApi && typeof cloud.getDocument === 'function' && typeof cloud.saveDocument === 'function');
       const crossTabApi = window.PackMasterCrossTab;
       // Local batch saves re-read the stored batch first and refuse if another tab saved it.
@@ -4786,7 +4833,7 @@
                                 {archived && <label className="flex items-center gap-1.5 px-2 text-[11px] font-semibold text-slate-500"><input type="checkbox" checked={selectedArchivedBatchIds.includes(batch.id)} onChange={() => toggleArchivedSelection(batch.id)} /> เลือก</label>}
                                 <button onClick={() => handleOpenBatch(batch)} className="pm-secondary-btn !min-h-[36px] !px-4 !text-[12px]">เปิดงาน</button>
                                 <details className="pm-menu-details">
-                                  <summary aria-label="เมนูงานแพ็ก">•••</summary>
+                                  <summary className="pm-menu-icon-btn" aria-label="เมนูงานแพ็ก">•••</summary>
                                   <div className="pm-menu-pop">
                                     {archived ? <button type="button" onClick={() => handleRestoreArchivedBatch(batch)}>นำกลับ</button> : <button type="button" onClick={() => handleArchiveBatch(batch)}>เก็บเข้าคลัง</button>}
                                   </div>
@@ -4906,9 +4953,7 @@
                         <button type="button" className="pm-crumb-btn current" aria-current="page"><span className="pm-crumb-num">3</span>ตรวจและพิมพ์</button>
                       </nav>
                       {batches.filter(b => !getBatchArchivedAt(b)).length > 1 && (
-                        <select aria-label="สลับงานแพ็ก" className="pm-select !py-1.5 !min-h-[34px] text-xs" value={activeBatchId || ''} onChange={(e) => { const found = batches.find(b => b.id === e.target.value); if (found) handleOpenBatch(found); }}>
-                          {batches.filter(b => !getBatchArchivedAt(b)).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-                        </select>
+                        <PMSelect ariaLabel="สลับงานแพ็ก" align="right" value={activeBatchId || ''} onChange={(val) => { const found = batches.find(b => b.id === val); if (found) handleOpenBatch(found); }} options={batches.filter(b => !getBatchArchivedAt(b)).map(b => ({ value: b.id, label: b.name }))} />
                       )}
                     </div>
                     <div className="pm-review-header-card">
@@ -4922,14 +4967,14 @@
                       <div className="pm-page-actions">
                         <button data-pm-action="print" onClick={()=>handlePrint('FULL_BATCH')} disabled={orders.length === 0 || printBusy || exportStatus.active} className="pm-primary-btn"><PMIcon name="printer"/> พิมพ์ทั้งหมด {reviewSummary.total} ใบ</button>
                         <details className="pm-menu-details">
-                          <summary className="pm-secondary-btn !w-auto !h-10 !px-4 !text-[12px] !font-bold inline-flex items-center gap-1.5"><PMIcon name="download" className="w-4 h-4"/> Save PDF ▾</summary>
+                          <summary className="pm-secondary-btn !min-h-[40px] !px-4 !text-[12px] !font-bold inline-flex items-center gap-1.5"><PMIcon name="download" className="w-4 h-4"/> Save PDF ▾</summary>
                           <div className="pm-menu-pop min-w-[210px]">
                             <button type="button" data-pm-action="save-pdf" onClick={()=>handleExportPDF('READY_ONLY')} disabled={exportStatus.active||printBusy||reviewSummary.ready===0}>เฉพาะที่พร้อม ({reviewSummary.ready} ใบ)</button>
                             <button type="button" onClick={()=>handleExportPDF('FULL_BATCH')} disabled={exportStatus.active||printBusy||orders.length===0}>ทั้งหมด ({reviewSummary.total} ใบ)</button>
                           </div>
                         </details>
                         <details className="pm-menu-details">
-                          <summary aria-label="ตัวเลือกเพิ่มเติม">•••</summary>
+                          <summary className="pm-menu-icon-btn" aria-label="ตัวเลือกเพิ่มเติม">•••</summary>
                           <div className="pm-menu-pop min-w-[220px]">
                             <button type="button" data-pm-action="print-ready" onClick={()=>handlePrint('READY_ONLY')} disabled={orders.length===0||exportStatus.active||printBusy||reviewSummary.ready===0}>พิมพ์เฉพาะที่พร้อม {reviewSummary.ready} ใบ</button>
                             <button type="button" onClick={()=>setThermalMode(!thermalMode)}>โหมด Thermal: {thermalMode?'เปิด':'ปิด'}</button>
@@ -4950,7 +4995,7 @@
                       </div>
                       <div className="pm-filter-controls">
                         <div className="relative"><PMIcon name="search" className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#7c7899] pointer-events-none"/><input type="search" value={reviewSearch} onChange={(e)=>setReviewSearch(e.target.value)} placeholder="ค้นหาออเดอร์ หรือสินค้า..." className="pm-input !py-2 !pl-9 !min-h-[38px] w-[220px]"/></div>
-                        <select value={reviewPlatform} onChange={(e)=>setReviewPlatform(e.target.value)} aria-label="แพลตฟอร์ม" className="pm-select !py-2 !min-h-[38px]"><option value="ALL">ทุกแพลตฟอร์ม</option><option value="SHOPEE">Shopee</option><option value="TIKTOK">TikTok</option></select>
+                        <PMSelect ariaLabel="แพลตฟอร์ม" value={reviewPlatform} onChange={(val)=>setReviewPlatform(val)} options={[{ value: 'ALL', label: 'ทุกแพลตฟอร์ม' }, { value: 'SHOPEE', label: 'Shopee' }, { value: 'TIKTOK', label: 'TikTok' }]} />
                         <div className="pm-tab-bar" role="group" aria-label="มุมมอง">
                           <button type="button" onClick={()=>setPreviewMode('table')} className={`pm-tab-btn !min-h-[30px] !px-3 !text-[12px] ${previewMode==='table'?'active':''}`} title="มุมมองรายการ" aria-label="มุมมองรายการ">ตาราง</button>
                           <button type="button" onClick={()=>setPreviewMode('labels')} className={`pm-tab-btn !min-h-[30px] !px-3 !text-[12px] ${previewMode==='labels'?'active':''}`} title="พรีวิวหลายใบ" aria-label="พรีวิวหลายใบ">การ์ด</button>
@@ -5014,9 +5059,9 @@
                         <h2 className="pm-page-title">ชื่อสินค้า</h2>
                         <p className="pm-page-subtitle">ตั้งชื่อสั้นสำหรับป้ายแพ็กจากทะเบียนสินค้า TikTok และ Shopee · กรุณาตรวจสอบก่อนพิมพ์</p>
                       </div>
-                      <details className="pm-menu-details pm-add-sku-details">
-                        <summary className="pm-primary-btn !w-auto !h-10 !px-5 !text-[13px] !font-bold inline-flex items-center gap-1.5"><PMIcon name="plus" className="w-4 h-4"/> ผูก SKU ใหม่</summary>
-                        <div className="pm-menu-pop !min-w-[440px] !p-4 !gap-3" data-pm-add-registry-sku>
+                      <details className="pm-menu-details">
+                        <summary className="pm-secondary-btn !min-h-[38px] !px-4 !text-[12px] !font-bold inline-flex items-center gap-1.5"><PMIcon name="plus" className="w-3.5 h-3.5"/> ผูก SKU ใหม่</summary>
+                        <div className="pm-menu-pop !min-w-[380px] max-w-[92vw] !p-4 !gap-3" data-pm-add-registry-sku>
                           <div className="text-[14px] font-extrabold text-[#25234a]">เพิ่ม SKU ใหม่ / ผูกชื่อกับทะเบียน</div>
                           <div>
                             <label className="block text-xs font-semibold text-[#5d5a7a] mb-1">เลือกสินค้า/ตัวเลือกในทะเบียน ({marketplaceRegistryPlatformFilter})</label>
@@ -5069,36 +5114,33 @@
 
                     <div className="mb-4">
                       <div className="pm-tab-bar" role="tablist" aria-label="หมวดชื่อสินค้า">
-                        <button type="button" role="tab" aria-selected="false" className="pm-tab-btn" onClick={() => navigateView('sku')}>ชื่อที่ผูกไว้ ({registryAssignments?.entries?.length || 0})</button>
-                        <button type="button" role="tab" aria-selected="true" className="pm-tab-btn active" onClick={() => navigateView('marketplace-registry')}>ทะเบียน Marketplace</button>
+                        <button type="button" role="tab" aria-selected="false" className="pm-tab-btn" onClick={() => navigateView('sku')}>ชื่อที่ผูกไว้ <span className="opacity-65">({registryAssignments?.entries?.length || 0})</span></button>
+                        <button type="button" role="tab" aria-selected="true" className="pm-tab-btn active" onClick={() => navigateView('marketplace-registry')}>ทะเบียน Marketplace <span className="opacity-70">({marketplaceRegistrySummary?.[marketplaceRegistryPlatformFilter]?.productCount || 0})</span></button>
                       </div>
                     </div>
 
                     {marketplaceRegistryLoadError && <div role="alert" className="pm-card mb-4 border-2 border-amber-300 bg-amber-50 p-4"><div className="text-sm font-black text-amber-900">อ่านทะเบียนเดิมไม่สำเร็จ</div><div className="mt-1 text-xs font-semibold text-amber-800">{marketplaceRegistryLoadError} • ระบบคงข้อมูลเดิมไว้จนกว่าจะเลือกนำเข้าและยืนยันสร้างทะเบียนใหม่</div></div>}
 
-                    {/* Layer 1: Compact platform summary strip + ••• utility menu */}
+                    {/* Layer 1: Clean summary cards matching demo + ••• utility menu */}
                     <div className="pm-reg-summary-grid">
                       {['SHOPEE','TIKTOK'].map(platform => {
                         const item = marketplaceRegistrySummary?.[platform];
                         const isSelected = marketplaceRegistryPlatformFilter === platform;
                         return (
-                          <button key={platform} type="button" onClick={() => { setMarketplaceRegistryPlatformFilter(platform); setRegistryLinkRowIndex(0); }} className={`pm-card pm-reg-mini-card text-left transition ${isSelected ? 'ring-2 ring-[#6a55ea]/30 !bg-white/90' : 'hover:!bg-white/85'}`}>
+                          <button key={platform} type="button" onClick={() => { setMarketplaceRegistryPlatformFilter(platform); setRegistryLinkRowIndex(0); }} className={`pm-card pm-reg-mini-card text-left ${isSelected ? 'is-active' : ''}`}>
                             <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className={`pm-status !mt-0 ${platform === 'TIKTOK' ? 'pm-status-dark' : 'pm-status-orange'}`}>{platform === 'TIKTOK' ? 'TikTok' : 'Shopee'}</span>
-                                <span className="text-[11px] font-semibold text-[#7c7899]">{item?.captureDate ? `นำเข้า ${item.captureDate}` : 'ยังไม่มีข้อมูล'}</span>
-                              </div>
-                              <div className="pm-reg-mini-meta truncate mt-1.5">ร้าน: {item?.shop || 'ยังไม่ได้นำเข้า'} · ไม่มี SKU: {item?.sellerSkuMissingCount || 0} แถว</div>
+                              <div className="pm-reg-mini-title">{platform === 'TIKTOK' ? 'TikTok' : 'Shopee'}</div>
+                              <div className="pm-reg-mini-meta truncate">{item?.captureDate ? `นำเข้า ${item.captureDate} · ร้าน ${item?.shop || '-'}` : 'ยังไม่มีข้อมูลทะเบียน'}</div>
                             </div>
                             <div className="pm-reg-mini-stat">
                               <strong>{item?.productCount || 0}</strong>
-                              <span className="!text-[#5d5a7a] !font-semibold">{item?.skuRowCount || 0} แถว SKU</span>
+                              <span>ไม่มี SKU {item?.sellerSkuMissingCount || 0}</span>
                             </div>
                           </button>
                         );
                       })}
                       <details className="pm-menu-details">
-                        <summary aria-label="เครื่องมือทะเบียน Marketplace">•••</summary>
+                        <summary className="pm-menu-icon-btn" aria-label="เครื่องมือทะเบียน Marketplace">•••</summary>
                         <div className="pm-menu-pop min-w-[230px]" data-pm-registry-cloud-sync>
                           <label className={marketplaceRegistryBusy ? 'opacity-50 pointer-events-none' : ''}><PMIcon name="upload" className="w-4 h-4"/> นำเข้า JSON Shopee<input type="file" accept=".json,application/json" disabled={marketplaceRegistryBusy} className="hidden" onChange={event => handleMarketplaceRegistryImport(event, 'SHOPEE')}/></label>
                           <label className={marketplaceRegistryBusy ? 'opacity-50 pointer-events-none' : ''}><PMIcon name="upload" className="w-4 h-4"/> นำเข้า JSON TikTok<input type="file" accept=".json,application/json" disabled={marketplaceRegistryBusy} className="hidden" onChange={event => handleMarketplaceRegistryImport(event, 'TIKTOK')}/></label>
@@ -5107,32 +5149,31 @@
                       </details>
                     </div>
 
-                    {/* Layer 2: Single clean filter toolbar */}
+                    {/* Layer 2: Crisp 1-line filter toolbar (fits 1050-1100px pane!) */}
                     <div className="pm-filter-toolbar" data-pm-registry-assignments>
                       <div className="pm-filter-controls">
                         <div className="pm-tab-bar" role="group" aria-label="แพลตฟอร์มทะเบียน">
-                          <button type="button" onClick={()=>{setMarketplaceRegistryPlatformFilter('SHOPEE'); setRegistryLinkRowIndex(0);}} className={`pm-tab-btn !min-h-[32px] !px-4 !text-[12px] ${marketplaceRegistryPlatformFilter==='SHOPEE'?'active':''}`}>Shopee</button>
-                          <button type="button" onClick={()=>{setMarketplaceRegistryPlatformFilter('TIKTOK'); setRegistryLinkRowIndex(0);}} className={`pm-tab-btn !min-h-[32px] !px-4 !text-[12px] ${marketplaceRegistryPlatformFilter==='TIKTOK'?'active':''}`}>TikTok</button>
+                          <button type="button" onClick={()=>{setMarketplaceRegistryPlatformFilter('SHOPEE'); setRegistryLinkRowIndex(0);}} className={`pm-tab-btn !min-h-[30px] !px-3.5 !text-[12px] ${marketplaceRegistryPlatformFilter==='SHOPEE'?'active':''}`}>Shopee</button>
+                          <button type="button" onClick={()=>{setMarketplaceRegistryPlatformFilter('TIKTOK'); setRegistryLinkRowIndex(0);}} className={`pm-tab-btn !min-h-[30px] !px-3.5 !text-[12px] ${marketplaceRegistryPlatformFilter==='TIKTOK'?'active':''}`}>TikTok</button>
                         </div>
-                        <select
-                          aria-label="กรองตามแบรนด์"
-                          data-pm-registry-brand-filters
-                          value={registryBrandFilter}
-                          onChange={(e) => { setRegistryBrandFilter(e.target.value); setRegistryLinkRowIndex(0); }}
-                          className="pm-select !py-2 !min-h-[38px]"
-                        >
-                          <option value="ALL">ทุกแบรนด์ ({registryBrandCounts.ALL})</option>
-                          {(localRegistryBootstrapApi?.REGISTRY_BRAND_CATEGORIES || [
-                            { id: 'HOYA_BABY', label: 'HOYA Baby' },
-                            { id: 'HAKU_BABY', label: 'HAKU Baby' },
-                            { id: 'EXCARE', label: 'EXCARE' },
-                            { id: 'NONO', label: 'NONO' },
-                            { id: 'HOYA_OTHER', label: 'HOYA อื่นๆ' },
-                            { id: 'OTHER', label: 'สินค้าอื่นๆ' }
-                          ]).map(cat => (
-                            <option key={cat.id} value={cat.id} data-pm-brand-chip={cat.id}>{cat.label} ({registryBrandCounts[cat.id] || 0})</option>
-                          ))}
-                        </select>
+                        <div data-pm-registry-brand-filters>
+                          <PMSelect
+                            ariaLabel="กรองตามแบรนด์"
+                            value={registryBrandFilter}
+                            onChange={(val) => { setRegistryBrandFilter(val); setRegistryLinkRowIndex(0); }}
+                            options={[
+                              { value: 'ALL', label: `ทุกแบรนด์ (${registryBrandCounts.ALL})` },
+                              ...(localRegistryBootstrapApi?.REGISTRY_BRAND_CATEGORIES || [
+                                { id: 'HOYA_BABY', label: 'HOYA Baby' },
+                                { id: 'HAKU_BABY', label: 'HAKU Baby' },
+                                { id: 'EXCARE', label: 'EXCARE' },
+                                { id: 'NONO', label: 'NONO' },
+                                { id: 'HOYA_OTHER', label: 'HOYA อื่นๆ' },
+                                { id: 'OTHER', label: 'สินค้าอื่นๆ' }
+                              ]).map(cat => ({ value: cat.id, label: `${cat.label} (${registryBrandCounts[cat.id] || 0})` }))
+                            ]}
+                          />
+                        </div>
                         <div className="sr-only" aria-hidden="true">
                           {[
                             { value: 'ALL', label: 'ทั้งหมด' },
@@ -5140,12 +5181,12 @@
                           ].map(option => <button key={option.value} type="button" tabIndex={-1} data-pm-brand-chip={option.value} onClick={() => setRegistryBrandFilter(option.value)}>{option.label}</button>)}
                         </div>
                         <div className="pm-tab-bar" data-pm-registry-name-filters role="group" aria-label="สถานะรายการ">
-                          <button type="button" aria-pressed={registryNameStatusFilter==='all'} onClick={()=>setRegistryNameStatusFilter('all')} className={`pm-tab-btn !min-h-[32px] !px-3.5 !text-[12px] ${registryNameStatusFilter==='all'?'active':''}`}>ทั้งหมด ({registryNameStats.all})</button>
-                          <button type="button" aria-pressed={registryNameStatusFilter==='unnamed'} onClick={()=>setRegistryNameStatusFilter('unnamed')} className={`pm-tab-btn !min-h-[32px] !px-3.5 !text-[12px] ${registryNameStatusFilter==='unnamed'?'active':''}`}>ยังไม่ตั้งชื่อ ({registryNameStats.unnamed})</button>
-                          <button type="button" aria-pressed={registryNameStatusFilter==='needsReview'} onClick={()=>setRegistryNameStatusFilter('needsReview')} className={`pm-tab-btn !min-h-[32px] !px-3.5 !text-[12px] ${registryNameStatusFilter==='needsReview'?'active':''}`}>ชื่อขัดกัน / ต้องตรวจ ({registryNameStats.needsReview})</button>
+                          <button type="button" aria-pressed={registryNameStatusFilter==='all'} onClick={()=>setRegistryNameStatusFilter('all')} className={`pm-tab-btn !min-h-[30px] !px-3 !text-[12px] ${registryNameStatusFilter==='all'?'active':''}`}>ทั้งหมด</button>
+                          <button type="button" aria-pressed={registryNameStatusFilter==='unnamed'} onClick={()=>setRegistryNameStatusFilter('unnamed')} className={`pm-tab-btn !min-h-[30px] !px-3 !text-[12px] ${registryNameStatusFilter==='unnamed'?'active':''}`}>ยังไม่ตั้งชื่อ</button>
+                          <button type="button" aria-pressed={registryNameStatusFilter==='needsReview'} onClick={()=>setRegistryNameStatusFilter('needsReview')} className={`pm-tab-btn !min-h-[30px] !px-3 !text-[12px] ${registryNameStatusFilter==='needsReview'?'active':''}`}>ขัดกัน <span className="sr-only">ชื่อขัดกัน / ต้องตรวจ</span></button>
                         </div>
                         <details className="pm-menu-details">
-                          <summary className="!w-auto !px-3.5 !text-[12px] !font-semibold !h-[36px] inline-flex items-center gap-1">{registryNameStatusFilter==='missingSku' ? 'ไม่มี SKU' : registryNameStatusFilter==='duplicateSku' ? 'SKU ซ้ำ' : registryNameStatusFilter==='productOnly' ? 'ไม่มีแถว SKU/ตัวเลือก' : 'ตัวกรองอื่น ▾'}</summary>
+                          <summary className="pm-menu-icon-btn !w-9 !h-9" aria-label="ตัวกรองเพิ่มเติม">•••</summary>
                           <div className="pm-menu-pop min-w-[220px]">
                             <button type="button" onClick={()=>setRegistryNameStatusFilter('missingSku')}>ไม่มี Seller SKU ({registryNameStats.missingSku})</button>
                             <button type="button" onClick={()=>setRegistryNameStatusFilter('duplicateSku')}>SKU ซ้ำ ({registryNameStats.duplicateSku})</button>
@@ -5155,75 +5196,79 @@
                           </div>
                         </details>
                       </div>
-                      <div className="relative">
-                        <PMIcon name="search" className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#7c7899] pointer-events-none"/>
-                        <input aria-label="ค้นหาทะเบียนสินค้า" value={marketplaceRegistrySearch} onChange={event=>setMarketplaceRegistrySearch(event.target.value)} placeholder="ค้นหาชื่อ, ID, Seller SKU..." className="pm-input !py-2 !pl-9 !min-h-[38px] w-[220px]"/>
+                      <div className="relative flex-1 min-w-[165px] max-w-[240px]">
+                        <PMIcon name="search" className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#7c7899] pointer-events-none"/>
+                        <input aria-label="ค้นหาทะเบียนสินค้า" value={marketplaceRegistrySearch} onChange={event=>setMarketplaceRegistrySearch(event.target.value)} placeholder="ค้นหาสินค้า หรือ SKU..." className="pm-input !py-1.5 !pl-8 !min-h-[36px] !text-[12px] w-full"/>
                       </div>
                     </div>
 
-                    {/* Layer 3: Clean inline editable table */}
+                    {/* Layer 3: Clean inline table matching demo (no forced horizontal scroll!) */}
                     <div className="pm-card overflow-hidden mb-4">
-                      <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-white/80 bg-white/40 text-[12px] font-semibold text-[#5d5a7a]">
-                        <span aria-live="polite">แสดง {filteredRegistryNameRows.length} จาก {registryNamingRows.length} แถว · ผูกชื่อแล้ว <strong className="text-[#157a50]">{selectedMarketplaceAssignmentCoverage}/{registryNameStats.all}</strong></span>
-                        {(registryBrandFilter !== 'ALL' || marketplaceRegistrySearch || registryNameStatusFilter !== 'all') && (
-                          <button type="button" className="text-[#4535b8] font-bold hover:underline" onClick={() => { setMarketplaceRegistrySearch(''); setRegistryBrandFilter('ALL'); setRegistryNameStatusFilter('all'); setRegistryNamePage(1); }}>ล้างตัวกรอง</button>
-                        )}
-                      </div>
                       {selectedMarketplaceRegistry ? (
-                        <div className="overflow-x-auto max-h-[580px] overflow-y-auto">
-                          <table className="pm-table min-w-[880px]">
-                            <thead><tr><th>สินค้า / Seller SKU</th><th>สถานะ</th><th>ชื่อบนป้ายแพ็ก</th><th className="text-right">บันทึก</th></tr></thead>
-                            <tbody>
-                              {visibleRegistryNameRows.map((row, index) => {
-                                const platform = marketplaceRegistryPlatformFilter;
-                                const sku = String(row.sellerSku || '').trim();
-                                const productId = String(row.productId || row.itemId || '').trim();
-                                const rowEvidence = getRegistryRowEvidence(platform, row);
-                                const rowMatch = registryNameRowMatches.get(row) || null;
-                                const assignment = rowMatch?.status === 'matched' ? rowMatch.assignment : null;
-                                const savedNames = getRegistryRowSavedNames(platform, row);
-                                const nameConflict = rowMatch?.reason === 'registry_name_conflict_or_stale' ||
-                                  rowMatch?.reason === 'registry_identity_changed' || savedNames.length > 1;
-                                const saveEvidence = rowEvidence;
-                                const key = [platform, productId, row.modelId || '', row.variantName || ''].join(':');
-                                const draft = Object.prototype.hasOwnProperty.call(registryNameDrafts, key)
-                                  ? registryNameDrafts[key] : assignment?.shortName || '';
-                                const isDirty = Object.prototype.hasOwnProperty.call(registryNameDrafts, key) && draft !== (assignment?.shortName || '');
-                                const sellerSkuNeedsCatalog = Boolean(sku && rowEvidence.identityType === 'catalog_row');
-                                const canSave = Boolean(productId && draft.trim() && !registryAssignmentsBusy);
-                                return <tr key={platform + '-' + (row.modelId || row.productId || row.itemId) + '-' + ((registryNamePage - 1) * registryNamePageSize + index)}>
-                                  <td>
-                                    <div className="font-mono text-[12px] font-bold text-[#25234a]">{sku || 'ไม่มี Seller SKU'}</div>
-                                    <div className="text-[12px] text-[#5d5a7a] mt-0.5">{row.productName || row.title || '-'}{row.variantName ? ' • ' + row.variantName : ''}</div>
-                                    <div className="font-mono text-[10px] text-[#7c7899] mt-0.5">ID: {productId}{row.modelId ? ' · Model: ' + row.modelId : ''}</div>
-                                  </td>
-                                  <td>
-                                    {nameConflict ? <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#ffe0e4] text-[#cc3c4d] text-[11px] font-bold">{`ชื่อขัดกัน: ${savedNames.join(' / ')} • ตรวจและยืนยันชื่อที่จะใช้`}</span>
-                                      : assignment ? <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#d7f5e6] text-[#157a50] text-[11px] font-bold"><span className="pm-status-dot bg-[#22a06b]"></span>มีชื่อสำหรับจับคู่</span>
-                                      : <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#ffefc7] text-[#8a5300] text-[11px] font-bold"><span className="pm-status-dot bg-[#d98a00]"></span>{row.sourceRowType === 'product_only' ? 'ไม่มีแถว SKU • ตั้งชื่อด้วย Product ID' : !sku ? 'ไม่มี SKU • ใช้ Product/Model' : sellerSkuNeedsCatalog ? 'SKU ซ้ำ • ใช้ Product/Model' : 'รอตั้งชื่อ'}</span>}
-                                  </td>
-                                  <td><input aria-label={`ชื่อภายใน ${productId} ${row.modelId || row.variantName || ''}`} className="pm-input !py-2 min-w-[220px]"
-                                    value={draft} maxLength={150} disabled={!productId || registryAssignmentsBusy}
-                                    placeholder="ชื่อสินค้าในคลัง PPG" onChange={event => setRegistryNameDrafts(prev =>
-                                      ({ ...prev, [key]: event.target.value }))} /></td>
-                                  <td className="text-right"><button type="button" className={`pm-secondary-btn !min-h-[34px] !px-4 !text-[12px] ${isDirty ? 'is-dirty' : ''}`} disabled={!canSave}
-                                    onClick={() => handleSaveRegistryRowName(platform, row, saveEvidence, draft)
-                                      .catch(error => showToast('บันทึกไม่ได้: ' + error.message, 'error'))}>
-                                    บันทึก
-                                  </button></td>
-                                </tr>;
-                              })}
-                            </tbody>
-                          </table>
-                          <div className="pm-pagination">
-                            <p className="text-[12px] font-semibold text-[#5d5a7a]">แสดง {(registryNamePage - 1) * registryNamePageSize + (filteredRegistryNameRows.length ? 1 : 0)}–{Math.min(registryNamePage * registryNamePageSize, filteredRegistryNameRows.length)} จาก {filteredRegistryNameRows.length} แถว</p>
+                        <>
+                          <div className="overflow-x-auto max-h-[600px] overflow-y-auto">
+                            <table className="pm-table w-full">
+                              <thead>
+                                <tr>
+                                  <th>สินค้า / Seller SKU</th>
+                                  <th style={{width:'210px'}}>ชื่อบนป้ายแพ็ก</th>
+                                  <th style={{width:'140px'}}>สถานะ</th>
+                                  <th className="text-right" style={{width:'92px'}}>บันทึก</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {visibleRegistryNameRows.map((row, index) => {
+                                  const platform = marketplaceRegistryPlatformFilter;
+                                  const sku = String(row.sellerSku || '').trim();
+                                  const productId = String(row.productId || row.itemId || '').trim();
+                                  const rowEvidence = getRegistryRowEvidence(platform, row);
+                                  const rowMatch = registryNameRowMatches.get(row) || null;
+                                  const assignment = rowMatch?.status === 'matched' ? rowMatch.assignment : null;
+                                  const savedNames = getRegistryRowSavedNames(platform, row);
+                                  const nameConflict = rowMatch?.reason === 'registry_name_conflict_or_stale' ||
+                                    rowMatch?.reason === 'registry_identity_changed' || savedNames.length > 1;
+                                  const saveEvidence = rowEvidence;
+                                  const key = [platform, productId, row.modelId || '', row.variantName || ''].join(':');
+                                  const draft = Object.prototype.hasOwnProperty.call(registryNameDrafts, key)
+                                    ? registryNameDrafts[key] : assignment?.shortName || '';
+                                  const isDirty = Object.prototype.hasOwnProperty.call(registryNameDrafts, key) && draft !== (assignment?.shortName || '');
+                                  const sellerSkuNeedsCatalog = Boolean(sku && rowEvidence.identityType === 'catalog_row');
+                                  const canSave = Boolean(productId && draft.trim() && !registryAssignmentsBusy);
+                                  return <tr key={platform + '-' + (row.modelId || row.productId || row.itemId) + '-' + ((registryNamePage - 1) * registryNamePageSize + index)}>
+                                    <td className="max-w-[360px]">
+                                      <div className="text-[13px] font-bold text-[#25234a] leading-snug line-clamp-2">{row.productName || row.title || '-'}</div>
+                                      <div className="text-[11px] font-medium text-[#7c7899] mt-0.5 truncate">
+                                        {sku ? sku : 'ไม่มี Seller SKU'}{row.variantName ? ` · ${row.variantName}` : ''}
+                                      </div>
+                                    </td>
+                                    <td><input aria-label={`ชื่อภายใน ${productId} ${row.modelId || row.variantName || ''}`} className="pm-reg-input"
+                                      value={draft} maxLength={150} disabled={!productId || registryAssignmentsBusy}
+                                      placeholder="พิมพ์ชื่อบนป้ายแพ็ก..." onChange={event => setRegistryNameDrafts(prev =>
+                                        ({ ...prev, [key]: event.target.value }))} /></td>
+                                    <td>
+                                      {nameConflict ? <span className="pm-reg-badge pm-reg-badge-red" title={`ชื่อขัดกัน: ${savedNames.join(' / ')} • ตรวจและยืนยันชื่อที่จะใช้`}><span className="pm-status-dot bg-[#cc3c4d]"></span>ขัดกัน</span>
+                                        : assignment ? <span className="pm-reg-badge pm-reg-badge-green"><span className="pm-status-dot bg-[#22a06b]"></span>มีชื่อสำหรับจับคู่</span>
+                                        : <span className="pm-reg-badge pm-reg-badge-amber"><span className="pm-status-dot bg-[#d98a00]"></span>{row.sourceRowType === 'product_only' ? 'ไม่มีแถว SKU • ตั้งชื่อด้วย Product ID' : !sku ? 'ไม่มี SKU • ใช้ Product/Model' : sellerSkuNeedsCatalog ? 'SKU ซ้ำ • ใช้ Product/Model' : 'ยังไม่ตั้งชื่อ'}</span>}
+                                    </td>
+                                    <td className="text-right"><button type="button" className={`pm-secondary-btn !min-h-[34px] !px-4 !text-[12px] ${isDirty ? 'is-dirty' : ''}`} disabled={!canSave}
+                                      onClick={() => handleSaveRegistryRowName(platform, row, saveEvidence, draft)
+                                        .catch(error => showToast('บันทึกไม่ได้: ' + error.message, 'error'))}>
+                                      บันทึก
+                                    </button></td>
+                                  </tr>;
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                          <div className="pm-pagination !bg-white/40 !border-t !border-white/80">
+                            <p className="text-[12px] font-semibold text-[#5d5a7a]" aria-live="polite">แสดง {(registryNamePage - 1) * registryNamePageSize + (filteredRegistryNameRows.length ? 1 : 0)}–{Math.min(registryNamePage * registryNamePageSize, filteredRegistryNameRows.length)} จาก {filteredRegistryNameRows.length} แถว · ผูกแล้ว {selectedMarketplaceAssignmentCoverage}/{registryNameStats.all}</p>
                             <div className="flex items-center gap-2">
                               <button type="button" className="pm-page-btn" disabled={registryNamePage <= 1} onClick={() => setRegistryNamePage(page => Math.max(1, page - 1))}>‹</button>
                               <span className="text-xs font-bold text-[#25234a]">หน้า {registryNamePage}/{registryNamePageCount}</span>
                               <button type="button" className="pm-page-btn" disabled={registryNamePage >= registryNamePageCount} onClick={() => setRegistryNamePage(page => Math.min(registryNamePageCount, page + 1))}>›</button>
                             </div>
                           </div>
-                        </div>
+                        </>
                       ) : <PMEmptyState icon="box" title={`ยังไม่มีทะเบียน ${marketplaceRegistryPlatformFilter === 'TIKTOK' ? 'TikTok' : 'Shopee'}`} body="กดปุ่ม ••• ด้านบนเพื่อนำเข้าไฟล์ Registry JSON"/>}
                     </div>
 
