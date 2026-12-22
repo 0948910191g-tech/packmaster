@@ -279,9 +279,9 @@ textarea.pm-input:focus-visible {
 body { background: linear-gradient(160deg, #eef0ff 0%, #f6eefc 45%, #fdeef4 100%) fixed; }
 .pm-shell { background: transparent; color: var(--pm-ink); position: relative; }
 .pm-shell::before { content: ''; position: fixed; inset: 0; z-index: 0; pointer-events: none;
-  background: radial-gradient(640px 640px at 8% 0%, rgba(185,168,255,.56), transparent 70%),
-              radial-gradient(560px 560px at 100% 22%, rgba(159,210,255,.50), transparent 70%),
-              radial-gradient(600px 600px at 45% 105%, rgba(255,184,220,.46), transparent 70%); }
+  background: radial-gradient(62vw 62vh at 8% 0%, rgba(185,168,255,.60), transparent 72%),
+              radial-gradient(58vw 58vh at 98% 20%, rgba(159,210,255,.52), transparent 72%),
+              radial-gradient(66vw 62vh at 48% 105%, rgba(255,184,220,.48), transparent 72%); }
 .pm-main { background: transparent; position: relative; z-index: 1; }
 .pm-card, .pm-metric, .pm-order-card, .pm-active-batch-bar, .pm-review-action-bar { background: var(--pm-glass); border: 1px solid var(--pm-glass-edge); box-shadow: var(--pm-glass-shadow); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
 .pm-card { border-radius: 26px; }
@@ -361,14 +361,14 @@ body { background: linear-gradient(160deg, #eef0ff 0%, #f6eefc 45%, #fdeef4 100%
 .pm-metric { padding: 18px 20px; gap: 0; }
 .pm-metric-value { font-size: 34px; margin-top: 12px; }
 .pm-metric-label { font-size: 13px; font-weight: 600; }
-@media (min-width: 901px) { .pm-page, .pm-page-wide { max-width: 1240px; margin: 0 auto; width: 100%; } .pm-command-header { justify-content: space-between; } }
+@media (min-width: 901px) { .pm-page, .pm-page-wide { max-width: none; margin: 0; width: 100%; } .pm-command-header { justify-content: space-between; } }
 @media (max-width: 900px) { .pm-hero { padding: 18px; } .pm-orb { width: 72px; height: 72px; } .pm-hero-lead { gap: 14px; } }
 .pm-logo-mark { background: linear-gradient(145deg, #8b7bff, #6aa9ff); border-color: transparent; box-shadow: 0 6px 14px rgba(120,100,240,.32); }
 @media (max-width: 767px) { [data-pm-stepper] { border-radius: 28px; } [data-pm-stepper] button { padding: 6px 10px; } }
 
 @media (min-width: 901px) {
   .pm-command-header { display: none !important; }
-  .pm-shell { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 1fr; gap: 18px; padding: 18px; box-sizing: border-box; min-height: 100vh; max-width: 1520px; margin: 0 auto; }
+  .pm-shell { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 1fr; gap: 18px; padding: 18px; box-sizing: border-box; min-height: 100vh; max-width: 1440px; margin: 0 auto; }
   .pm-app-frame { display: contents; }
   .pm-main { grid-column: 2; grid-row: 1; }
   .pm-sidebar { grid-column: 1; grid-row: 1; align-self: start; top: 18px; height: calc(100vh - 36px); min-height: 0; background: rgba(255,255,255,.62); border: 1px solid var(--pm-glass-edge); border-radius: 30px; backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); box-shadow: 0 8px 24px rgba(110,90,200,.09); overflow-y: auto; padding: 18px 14px; width: 228px; flex-basis: 228px; }
