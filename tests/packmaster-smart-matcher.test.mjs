@@ -34,7 +34,7 @@ const {
 } = pdfParser;
 
 const normPos = html.indexOf('<script src="./packmaster-sku-normalization.js"></script>');
-const matcherPos = html.indexOf('<script src="./packmaster-sku-matcher.js"></script>');
+const matcherPos = html.search(/<script src="\.\/packmaster-sku-matcher\.js(?:\?[^"]*)?"><\/script>/);
 const parserPos = html.indexOf('<script src="./packmaster-pdf-parser.js"></script>');
 const appPos = html.indexOf('<script type="text/babel">');
 assert.ok(normPos >= 0 && matcherPos > normPos && parserPos > matcherPos && appPos > parserPos,
