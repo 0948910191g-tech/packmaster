@@ -302,6 +302,7 @@
         box: <><path {...common} d="M3 7.5 12 3l9 4.5-9 4.5-9-4.5Z"/><path {...common} d="M3 7.5V17l9 4 9-4V7.5M12 12v9"/></>,
         file: <><path {...common} d="M6 2.8h8l4 4V21H6z"/><path {...common} d="M14 2.8V7h4M9 11h6M9 15h6"/></>,
         barcode: <><path {...common} d="M4 5v14M7 5v14M11 5v14M14 5v14M19 5v14"/><path {...common} d="M2.5 3.5h4M17.5 3.5h4M2.5 20.5h4M17.5 20.5h4"/></>,
+        tag: <><path {...common} d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z"/><circle {...common} cx="7" cy="7" r="1.2"/></>,
         layers: <><path {...common} d="m12 3 9 5-9 5-9-5 9-5Z"/><path {...common} d="m3 12 9 5 9-5M3 16l9 5 9-5"/></>,
         alert: <><path {...common} d="M12 3 2.8 20h18.4L12 3Z"/><path {...common} d="M12 9v5M12 17.2h.01"/></>,
         printer: <><path {...common} d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path {...common} d="M6 14h12v7H6z"/></>,
@@ -2392,10 +2393,10 @@
 
       const getBatchStatusUi = (status) => {
         const map = {
-          WAITING: { label: 'รออัปโหลด', className: 'bg-slate-100 text-slate-600 border-slate-200' },
-          READY: { label: 'พร้อมพิมพ์', className: 'bg-green-50 text-green-700 border-green-200' },
-          REVIEW: { label: 'ต้องตรวจ', className: 'bg-amber-50 text-amber-700 border-amber-200' },
-          COMPLETED: { label: 'พิมพ์แล้ว', className: 'bg-blue-50 text-blue-800 border-blue-200' }
+          WAITING: { label: 'รออัปโหลด', className: 'bg-[#f1f0fa] text-[#5d5a7a] border-transparent', dot: '#7c7899' },
+          READY: { label: 'พร้อมพิมพ์', className: 'bg-[#d7f5e6] text-[#157a50] border-transparent', dot: '#22a06b' },
+          REVIEW: { label: 'ต้องตรวจ', className: 'bg-[#ffefc7] text-[#8a5300] border-transparent', dot: '#d98a00' },
+          COMPLETED: { label: 'พิมพ์แล้ว', className: 'bg-[#d9ecff] text-[#3b82c4] border-transparent', dot: '#3b82c4' }
         };
         return map[status] || map.WAITING;
       };
@@ -2723,23 +2724,28 @@
         } catch (err) { showToast('นำเข้าชื่อไม่สำเร็จ • ' + err.message, 'error'); }
       };
       const nameTransferPanel = !cloudMode && (
-        <div className="pm-card p-5 mb-4" data-pm-name-transfer>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="font-black text-slate-900">ย้ายชื่อสินค้าระหว่างเครื่อง</h3>
-              <p className="text-sm text-slate-600 mt-1">ส่งออกจากเครื่องหลัก แล้วนำเข้าไฟล์เดียวกันที่เครื่องทีม</p>
-              <p className="text-xs text-slate-500 mt-1">เครื่องนี้มีชื่อผูกทะเบียน {registryAssignments?.entries?.length || 0} รายการ และสินค้า Local {marketplaceRegistry?.localProducts?.length || 0} รายการ</p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" className="pm-secondary-btn" disabled={nameTransferBusy} onClick={exportNames}>ส่งออกชื่อสินค้า</button>
-              <button type="button" className="pm-primary-btn" disabled={nameTransferBusy} onClick={() => document.getElementById('pm-name-file').click()}>{readingNames ? 'กำลังอ่านไฟล์…' : 'นำเข้าชื่อสินค้า'}</button>
-              <input hidden id="pm-name-file" type="file" accept=".json" onChange={previewNames}/>
+        <div className="pm-card p-6 flex flex-col justify-between gap-4" data-pm-name-transfer>
+          <div className="flex items-start gap-3.5">
+            <div className="pm-feature-icon !w-11 !h-11 !rounded-2xl !bg-[#e6e0ff] !text-[#5b4bd6] !border-0"><PMIcon name="download"/></div>
+            <div className="min-w-0">
+              <h3 className="text-[16px] font-extrabold text-[#25234a]">ย้ายชื่อสินค้าระหว่างเครื่อง</h3>
+              <p className="text-[13px] font-medium text-[#5d5a7a] mt-1">ส่งออกจากเครื่องหลัก แล้วนำเข้าไฟล์เดียวกันที่เครื่องทีม</p>
             </div>
           </div>
-          {namePreview && <div className="mt-4 p-4 rounded-xl bg-amber-50 text-amber-900 text-sm" role="region" aria-label="ตรวจชื่อก่อนนำเข้า">
+          <div className="flex items-center gap-4 px-4 py-3 rounded-2xl bg-white/60 border border-white/90 text-[13px] font-semibold text-[#5d5a7a]">
+            <span><strong className="text-[18px] font-extrabold text-[#25234a] mr-1">{registryAssignments?.entries?.length || 0}</strong> ชื่อผูกทะเบียน</span>
+            <span className="pm-summary-divider" aria-hidden="true"></span>
+            <span><strong className="text-[18px] font-extrabold text-[#25234a] mr-1">{marketplaceRegistry?.localProducts?.length || 0}</strong> สินค้า Local</span>
+          </div>
+          <div className="flex flex-wrap gap-2.5">
+            <button type="button" className="pm-primary-btn" disabled={nameTransferBusy} onClick={exportNames}>ส่งออกชื่อสินค้า</button>
+            <button type="button" className="pm-secondary-btn" disabled={nameTransferBusy} onClick={() => document.getElementById('pm-name-file').click()}>{readingNames ? 'กำลังอ่านไฟล์…' : 'นำเข้าชื่อสินค้า'}</button>
+            <input hidden id="pm-name-file" type="file" accept=".json" onChange={previewNames}/>
+          </div>
+          {namePreview && <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-sm" role="region" aria-label="ตรวจชื่อก่อนนำเข้า">
             <strong className="break-all">{namePreview.filename}</strong>
             <p className="my-2">ในไฟล์มีชื่อผูกทะเบียน {namePreview.next.assignments.entries.length} รายการ และสินค้า Local {namePreview.next.registry.localProducts.length} รายการ</p>
-            <p>จะแทนที่ทะเบียนสินค้าและชื่อทั้งหมดในเครื่องนี้ รวมถึงชื่อที่ไม่มีในไฟล์ ระบบจะดาวน์โหลดชื่อเดิมไว้ให้ก่อนเปลี่ยน งานแพ็กและประวัติพิมพ์จะยังอยู่</p>
+            <p className="text-xs">จะแทนที่ทะเบียนสินค้าและชื่อทั้งหมดในเครื่องนี้ รวมถึงชื่อที่ไม่มีในไฟล์ ระบบจะดาวน์โหลดชื่อเดิมไว้ให้ก่อนเปลี่ยน งานแพ็กและประวัติพิมพ์จะยังอยู่</p>
             <div className="mt-3 flex gap-2">
               <button type="button" className="pm-primary-btn" disabled={nameTransferBusy} onClick={importNames}>ยืนยันใช้ชื่อจากไฟล์</button>
               <button type="button" className="pm-secondary-btn" onClick={() => setNamePreview(null)}>ยกเลิก</button>
@@ -4661,7 +4667,7 @@
                     {[
                       ['batches','box','งานแพ็ก','batches'],
                       ['review','printer','ตรวจและพิมพ์','review'],
-                      ['marketplace-registry','barcode','ชื่อสินค้า','marketplace-registry'],
+                      ['marketplace-registry','tag','ชื่อสินค้า','marketplace-registry'],
                       ['safety','shield','เครื่องมือ','safety']
                     ].map(([id, icon, label, target]) => {
                       const isActive = (id === 'batches' && (activeView === 'batches' || activeView === 'upload'))
@@ -4677,11 +4683,11 @@
                       );
                     })}
                   </nav>
-                  <div data-pm-secondary-nav className="sr-only" data-legacy-nav="['batches','box','งานแพ็ก'] ['sku','barcode','SKU ทะเบียนสินค้า'] ['review','review','รีวิว & พิมพ์']">
-                    <button onClick={() => navigateView('sku')}>SKU ทะเบียนสินค้า</button>
-                    <button onClick={() => navigateView('review')}>รีวิว & พิมพ์</button>
-                    <button onClick={() => navigateView('upload')}>อัปโหลด</button>
-                    <button onClick={() => navigateView('safety')}>เครื่องมือ</button>
+                  <div data-pm-secondary-nav className="sr-only" aria-hidden="true" data-legacy-nav="['batches','box','งานแพ็ก'] ['sku','barcode','SKU ทะเบียนสินค้า'] ['review','review','รีวิว & พิมพ์']">
+                    <button tabIndex={-1} onClick={() => navigateView('sku')}>SKU ทะเบียนสินค้า</button>
+                    <button tabIndex={-1} onClick={() => navigateView('review')}>รีวิว & พิมพ์</button>
+                    <button tabIndex={-1} onClick={() => navigateView('upload')}>อัปโหลด</button>
+                    <button tabIndex={-1} onClick={() => navigateView('safety')}>เครื่องมือ</button>
                   </div>
                 </div>
                 <div className="mt-auto pt-3 space-y-2">
@@ -4760,7 +4766,7 @@
                               <div className="min-w-0">
                                 <div className="flex items-center gap-2.5 flex-wrap">
                                   <h3 className="text-[16px] font-extrabold text-slate-900 truncate">{batch.name}</h3>
-                                  <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${statusUi.className}`}>{statusUi.label}</span>
+                                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${statusUi.className}`}><span className="pm-status-dot" style={{background:statusUi.dot}} aria-hidden="true"></span>{statusUi.label}</span>
                                 </div>
                                 <div className="text-[12px] font-medium text-slate-500 mt-1 flex items-center gap-2 flex-wrap" data-pm-batch-source-files title={batchSourceSummaries[batch.id]?.label || 'กำลังอ่านไฟล์...'}>
                                   <span>อัปเดต {formatBatchUpdated(batch.updatedAt)}</span>
@@ -4821,55 +4827,36 @@
                     {!activeBatchId ? (
                       <PMEmptyState icon="box" title="เลือก Batch ก่อนอัปโหลด" body="PackMaster จะไม่สร้างงานซ่อนให้เอง เพื่อให้ไฟล์ทุกชุดอยู่ในรอบงานที่ถูกต้อง" action={<div className="flex gap-2 justify-center"><button onClick={handleCreateBatch} className="pm-primary-btn">เริ่มงานแพ็กใหม่</button><button onClick={() => navigateView('batches')} className="pm-secondary-btn">ดู Batch ทั้งหมด</button></div>} />
                     ) : (
-                      <div className="grid xl:grid-cols-[1.35fr_0.65fr] gap-4">
-                        <div className="space-y-4">
-                          <div className="pm-card p-5">
-                            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
-                              <div><div className="pm-eyebrow">Active Batch</div><div className="flex items-center gap-2 mt-1"><div className="text-lg font-black text-slate-900">{activeBatch?.name || 'Active Batch'}</div>{activeBatch && (() => { const ui = getBatchStatusUi(getEffectiveBatchStatus(activeBatch)); return <span className={`px-2 py-1 rounded-full border text-[9px] font-black ${ui.className}`}>{ui.label}</span>; })()}</div><div className="text-xs font-semibold text-slate-400 mt-1">{cloudMode ? 'สูงสุดรวม 150 ใบต่อ Batch' : 'รองรับสูงสุด 1,000 ใบต่อ Batch (พิมพ์ชุดละ 100 ใบ)'} • Duplicate Guard ทำงานอัตโนมัติ</div></div>
-                              {orders.length > 0 && <button onClick={() => navigateView('review')} className="pm-primary-btn">รีวิว & พิมพ์ <PMIcon name="arrow-right" /></button>}
-                            </div>
-
-                            <div className={`pm-upload-zone ${loadingStatus.active ? 'pm-upload-zone-active' : ''}`} onDragOver={event => { event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'; }} onDrop={event => { event.preventDefault(); if (loadingStatus.active) { setUploadError('กำลังประมวลผลไฟล์อยู่ กรุณารอให้เสร็จก่อน'); return; } const files = Array.from(event.dataTransfer?.files || []); if (files.length) handleFileUpload({ target: { files, value: '' } }); }}>
-                              {loadingStatus.active ? (
-                                <div className="text-center py-8"><div className="pm-spinner mx-auto mb-4"></div><h3 className="text-lg font-black text-slate-900">กำลังประมวลผล PDF</h3><p className="text-xs font-bold text-slate-500 mt-2">อ่านหน้าที่ {loadingStatus.current} จาก {loadingStatus.total || '...'}</p>{loadingStatus.total > 0 && <div className="max-w-sm mx-auto mt-4 h-2 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-blue-600 rounded-full transition-all" style={{width:`${Math.min(100,(loadingStatus.current/loadingStatus.total)*100)}%`}}></div></div>}</div>
-                              ) : (
-                                <div className="text-center py-8">
-                                  <div className="pm-upload-icon w-14 h-14 flex items-center justify-center mx-auto mb-4"><PMIcon name="upload" className="w-7 h-7" /></div>
-                                  <h3 className="text-lg font-black text-slate-900">ลากและวางไฟล์ PDF ที่นี่</h3>
-                                  <p className="text-xs font-semibold text-slate-400 mt-2 mb-5">หรือเลือกไฟล์ Shopee / TikTok จากเครื่อง • เพิ่มหลายไฟล์ได้</p>
-                                  <label data-pm-action="upload-pdf" className="pm-primary-btn inline-flex cursor-pointer"><PMIcon name="file" /> เลือกไฟล์ PDF<input type="file" accept=".pdf" multiple className="hidden" onChange={handleFileUpload} /></label>
-                                  {uploadError && <div className="mt-4 inline-flex px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-black">{uploadError}</div>}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="pm-card p-5">
-                            <div className="flex items-center justify-between gap-3 mb-4"><div><h3 className="text-sm font-black text-slate-900">สรุปการประมวลผล</h3><p className="text-[11px] font-semibold text-slate-400 mt-1">ข้อมูลจริงของ Batch ปัจจุบัน</p></div><span className="text-[10px] font-black text-slate-400">{reviewSummary.total} Orders</span></div>
-                            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                              <PMMetric label="ทั้งหมด" value={reviewSummary.total} tone="blue" compact />
-                              <PMMetric label="พร้อมพิมพ์" value={reviewSummary.ready} tone="green" compact />
-                              <PMMetric label="ตรวจ SKU" value={reviewSummary.reviewSku} tone="amber" compact />
-                              <PMMetric label="ตรวจ Qty" value={reviewSummary.reviewQty} tone="red" compact />
-                            </div>
+                      <div className="pm-upload-hero space-y-4">
+                        <div className="pm-card p-6 md:p-8">
+                          <div className={`pm-upload-zone ${loadingStatus.active ? 'pm-upload-zone-active' : ''}`} onDragOver={event => { event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'; }} onDrop={event => { event.preventDefault(); if (loadingStatus.active) { setUploadError('กำลังประมวลผลไฟล์อยู่ กรุณารอให้เสร็จก่อน'); return; } const files = Array.from(event.dataTransfer?.files || []); if (files.length) handleFileUpload({ target: { files, value: '' } }); }}>
+                            {loadingStatus.active ? (
+                              <div className="text-center py-10"><div className="pm-spinner mx-auto mb-4"></div><h3 className="text-lg font-extrabold text-[#25234a]">กำลังประมวลผล PDF</h3><p className="text-sm font-medium text-[#5d5a7a] mt-2">อ่านหน้าที่ {loadingStatus.current} จาก {loadingStatus.total || '...'}</p>{loadingStatus.total > 0 && <div className="max-w-sm mx-auto mt-4 h-2 bg-white/80 rounded-full overflow-hidden"><div className="h-full bg-[#5b4bd6] rounded-full transition-all" style={{width:`${Math.min(100,(loadingStatus.current/loadingStatus.total)*100)}%`}}></div></div>}</div>
+                            ) : (
+                              <div className="text-center py-10 px-4">
+                                <div className="pm-upload-icon w-16 h-16 flex items-center justify-center mx-auto mb-5"><PMIcon name="upload" className="w-7 h-7" /></div>
+                                <h3 className="text-[20px] font-extrabold text-[#25234a]">ลากและวางไฟล์ PDF ที่นี่</h3>
+                                <p className="text-[13px] font-medium text-[#5d5a7a] mt-2 mb-6">รองรับไฟล์ Shopee / TikTok • เลือกเพิ่มหลายไฟล์พร้อมกันได้</p>
+                                <label data-pm-action="upload-pdf" className="pm-primary-btn inline-flex cursor-pointer !min-h-[44px] !px-7"><PMIcon name="file" /> เลือกไฟล์ PDF<input type="file" accept=".pdf" multiple className="hidden" onChange={handleFileUpload} /></label>
+                                {uploadError && <div className="mt-4 inline-flex px-4 py-2 rounded-full bg-red-50 border border-red-200 text-red-700 text-xs font-bold">{uploadError}</div>}
+                                <p className="text-[11px] font-medium text-[#7c7899] mt-5">{cloudMode ? 'สูงสุดรวม 150 ใบต่อ Batch' : 'รองรับสูงสุด 1,000 ใบต่อ Batch'} • ป้องกันใบซ้ำอัตโนมัติ</p>
+                              </div>
+                            )}
                           </div>
                         </div>
 
-                        <div className="space-y-4">
-                          <div className="pm-card p-5">
-                            <h3 className="text-sm font-black text-slate-900 mb-1">สิ่งที่ต้องตรวจ</h3><p className="text-[11px] font-semibold text-slate-400 mb-4">กดเพื่อไปยังรายการปัญหาโดยตรง</p>
-                            <div className="space-y-2">
-                              <button onClick={() => {setReviewStatus('REVIEW_SKU'); navigateView('review');}} className="pm-issue-row"><span className="pm-issue-dot bg-amber-400"></span><span className="flex-1">ตรวจสอบ SKU</span><strong>{reviewSummary.reviewSku}</strong><PMIcon name="chevron-right" className="w-4 h-4" /></button>
-                              <button onClick={() => {setReviewStatus('REVIEW_QTY'); navigateView('review');}} className="pm-issue-row"><span className="pm-issue-dot bg-red-500"></span><span className="flex-1">ตรวจสอบ Qty</span><strong>{reviewSummary.reviewQty}</strong><PMIcon name="chevron-right" className="w-4 h-4" /></button>
-                              <button onClick={() => {setReviewStatus('UNMAPPED'); navigateView('review');}} className="pm-issue-row"><span className="pm-issue-dot bg-slate-400"></span><span className="flex-1">ยังไม่ตั้งชื่อ</span><strong>{reviewSummary.unmapped}</strong><PMIcon name="chevron-right" className="w-4 h-4" /></button>
+                        {reviewSummary.total > 0 && (
+                          <div className="pm-summary-strip justify-between !mb-0">
+                            <div className="flex flex-wrap items-center gap-6">
+                              <div className="pm-summary-item"><span className="pm-summary-label">ทั้งหมด</span><span className="pm-summary-num">{reviewSummary.total}</span></div>
+                              <span className="pm-summary-divider" aria-hidden="true"></span>
+                              <div className="pm-summary-item"><span className="pm-summary-label">พร้อมพิมพ์</span><span className="pm-summary-num is-green">{reviewSummary.ready}</span></div>
+                              <span className="pm-summary-divider" aria-hidden="true"></span>
+                              <div className="pm-summary-item"><span className="pm-summary-label">ต้องตรวจ</span><span className={`pm-summary-num ${exceptionRows.length > 0 ? 'is-amber' : 'is-green'}`}>{exceptionRows.length}</span></div>
                             </div>
-                            <button onClick={() => {setReviewStatus('ALL'); navigateView('review');}} className="pm-secondary-btn w-full justify-center mt-4">ดู Review ทั้งหมด</button>
+                            <button type="button" onClick={() => { setReviewStatus('ALL'); navigateView('review'); }} className="pm-secondary-btn">ไปตรวจและพิมพ์ <PMIcon name="arrow-right" className="w-4 h-4" /></button>
                           </div>
-
-                          <div className={`pm-card p-5 border-l-4 ${exceptionRows.length > 0 ? 'border-l-amber-400' : 'border-l-emerald-500'}`}>
-                            <div className="flex items-start gap-3"><PMIcon name={exceptionRows.length > 0 ? 'alert' : 'check'} className={`w-5 h-5 shrink-0 ${exceptionRows.length > 0 ? 'text-amber-600' : 'text-emerald-600'}`} /><div><div className="text-sm font-black text-slate-900">{reviewSummary.total === 0 ? 'รออัปโหลด PDF' : exceptionRows.length > 0 ? `ยังมี ${exceptionRows.length} Exception` : 'Batch พร้อมพิมพ์'}</div><p className="text-xs font-semibold text-slate-400 mt-1">{reviewSummary.total === 0 ? 'อัปโหลด PDF เพื่อเริ่มงาน' : exceptionRows.length > 0 ? 'สามารถตรวจรายการเพิ่มเติมหรือพิมพ์ทั้ง Batch ได้' : 'ไม่มีรายการที่ระบบต้องให้คนตรวจเพิ่มเติม'}</p></div></div>
-                          </div>
-                        </div>
+                        )}
                       </div>
                     )}
                   </section>
@@ -4877,74 +4864,114 @@
 
                 {activeView === 'sku' && (
                   <section data-pm-view="sku" data-pm-registry-matcher-page data-pm-sku-layout className="pm-page">
-                    {nameTransferPanel}
-                    <div className="pm-card p-6">
-                      <div className="pm-eyebrow">Registry-only SKU Matcher</div>
-                      <h2 className="pm-page-title">SKU ทะเบียนสินค้า</h2>
-                      <p className="pm-page-subtitle mt-2">จับคู่ Seller SKU จากทะเบียน TikTok หรือ Shopee กับชื่อภายในที่ยืนยันแล้ว</p>
-                      <div className="text-xs text-slate-500 mt-2">เพิ่ม / แก้ไขกฎ และ ค้นหา / กรองกฎ ย้ายไปจัดการที่ทะเบียนสินค้าและหน้าต่าง Quick Mapping</div>
-                      <div className="grid grid-cols-2 gap-3 mt-5">
-                        <div className="pm-mini-stat"><span>SKU ที่ยืนยันชื่อภายใน</span><strong>{registryAssignments?.entries?.length || 0}</strong></div>
-                        <div className="pm-mini-stat"><span>แหล่งจับคู่</span><strong>ทะเบียนสินค้า</strong></div>
+                    <div className="pm-open-head">
+                      <div>
+                        <h2 className="pm-page-title">ชื่อสินค้า</h2>
+                        <p className="pm-page-subtitle">จัดการชื่อสั้นที่จะแสดงบนใบปะหน้าแพ็ก</p>
                       </div>
-                      <button type="button" className="pm-primary-btn mt-5" onClick={() => navigateView('marketplace-registry')}>เปิดทะเบียนและผูกชื่อภายใน</button>
+                      <button type="button" className="pm-primary-btn" onClick={() => navigateView('marketplace-registry')}>เปิดทะเบียนและผูกชื่อ</button>
+                    </div>
+                    <div className="mb-4">
+                      <div className="pm-tab-bar" role="tablist" aria-label="หมวดชื่อสินค้า">
+                        <button type="button" role="tab" aria-selected="true" className="pm-tab-btn active" onClick={() => navigateView('sku')}>ชื่อที่ผูกไว้ ({registryAssignments?.entries?.length || 0})</button>
+                        <button type="button" role="tab" aria-selected="false" className="pm-tab-btn" onClick={() => navigateView('marketplace-registry')}>ทะเบียน Marketplace</button>
+                      </div>
+                    </div>
+                    <div className="pm-summary-strip">
+                      <div className="pm-summary-item"><span className="pm-summary-label">ชื่อที่ยืนยันแล้ว</span><span className="pm-summary-num is-green">{registryAssignments?.entries?.length || 0}</span></div>
+                      <span className="pm-summary-divider" aria-hidden="true"></span>
+                      <div className="pm-summary-item"><span className="pm-summary-label">สินค้า Local</span><span className="pm-summary-num">{marketplaceRegistry?.localProducts?.length || 0}</span></div>
+                    </div>
+                    <div className="pm-card p-6">
+                      <div className="flex flex-wrap items-center justify-between gap-4">
+                        <div>
+                          <h3 className="text-[16px] font-extrabold text-[#25234a]">รายการชื่อสินค้าที่ผูกกับทะเบียน</h3>
+                          <p className="text-[13px] font-medium text-[#5d5a7a] mt-1">จับคู่ Seller SKU หรือ Product ID จากทะเบียน TikTok / Shopee กับชื่อบนป้ายแพ็กแบบ Exact Match</p>
+                          <span className="sr-only">เพิ่ม / แก้ไขกฎ • ค้นหา / กรองกฎ</span>
+                        </div>
+                        <button type="button" className="pm-secondary-btn" onClick={() => navigateView('marketplace-registry')}>ดูตารางทั้งหมด <PMIcon name="arrow-right" className="w-4 h-4" /></button>
+                      </div>
                     </div>
                   </section>
                 )}
 
                 {activeView === 'review' && (
                   <section data-pm-view="review" data-pm-review-layout className="pm-page pm-page-wide">
-                    <nav className="pm-breadcrumb-stepper" aria-label="ขั้นตอนการทำงาน">
-                      <button type="button" className="pm-crumb-btn" onClick={() => navigateView('batches')}><span className="pm-crumb-num">1</span>งานแพ็ก</button>
-                      <span className="pm-crumb-sep">›</span>
-                      <button type="button" className="pm-crumb-btn" onClick={() => navigateView(activeBatchId ? 'upload' : 'batches')}><span className="pm-crumb-num">2</span>อัปโหลด PDF</button>
-                      <span className="pm-crumb-sep">›</span>
-                      <button type="button" className="pm-crumb-btn current" aria-current="page"><span className="pm-crumb-num">3</span>ตรวจและพิมพ์</button>
-                    </nav>
+                    <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
+                      <nav className="pm-breadcrumb-stepper !mb-0" aria-label="ขั้นตอนการทำงาน">
+                        <button type="button" className="pm-crumb-btn" onClick={() => navigateView('batches')}><span className="pm-crumb-num">1</span>งานแพ็ก</button>
+                        <span className="pm-crumb-sep">›</span>
+                        <button type="button" className="pm-crumb-btn" onClick={() => navigateView(activeBatchId ? 'upload' : 'batches')}><span className="pm-crumb-num">2</span>อัปโหลด PDF</button>
+                        <span className="pm-crumb-sep">›</span>
+                        <button type="button" className="pm-crumb-btn current" aria-current="page"><span className="pm-crumb-num">3</span>ตรวจและพิมพ์</button>
+                      </nav>
+                      {batches.filter(b => !getBatchArchivedAt(b)).length > 1 && (
+                        <select aria-label="สลับงานแพ็ก" className="pm-select !py-1.5 !min-h-[34px] text-xs" value={activeBatchId || ''} onChange={(e) => { const found = batches.find(b => b.id === e.target.value); if (found) handleOpenBatch(found); }}>
+                          {batches.filter(b => !getBatchArchivedAt(b)).map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+                        </select>
+                      )}
+                    </div>
                     <div className="pm-review-header-card">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2.5 flex-wrap">
-                          <h2 className="text-[21px] font-extrabold tracking-tight text-slate-900">{activeBatch ? activeBatch.name : 'รีวิว & พิมพ์'}</h2>
-                          {exceptionRows.length > 0 ? <PMStatusPill tone="amber">ต้องตรวจ {exceptionRows.length}</PMStatusPill> : reviewSummary.total > 0 ? <PMStatusPill tone="green">พร้อมพิมพ์ครบ</PMStatusPill> : null}
+                          <h2 className="text-[22px] font-extrabold tracking-tight text-[#25234a]">{activeBatch ? activeBatch.name : 'รีวิว & พิมพ์'}</h2>
+                          {exceptionRows.length > 0 ? <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#ffefc7] text-[#8a5300] text-[12px] font-bold"><span className="pm-status-dot bg-[#d98a00]"></span>ต้องตรวจ {exceptionRows.length}</span> : reviewSummary.total > 0 ? <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#d7f5e6] text-[#157a50] text-[12px] font-bold"><span className="pm-status-dot bg-[#22a06b]"></span>พร้อมพิมพ์ครบ</span> : null}
                         </div>
-                        <p className="text-[13px] font-semibold text-slate-500 mt-1">ทั้งหมด {reviewSummary.total} · <span className="text-[#157a50]">พร้อม {reviewSummary.ready}</span> · <span className={exceptionRows.length > 0 ? 'text-[#8a5300]' : ''}>ต้องตรวจ {exceptionRows.length}</span></p>
+                        <p className="text-[13px] font-semibold text-[#5d5a7a] mt-1">ทั้งหมด {reviewSummary.total} · <span className="text-[#157a50]">พร้อม {reviewSummary.ready}</span> · <span className={exceptionRows.length > 0 ? 'text-[#8a5300]' : ''}>ต้องตรวจ {exceptionRows.length}</span></p>
                       </div>
                       <div className="pm-page-actions">
-                        <button data-pm-action="print" onClick={()=>handlePrint('FULL_BATCH')} disabled={orders.length === 0 || printBusy || exportStatus.active} className="pm-primary-btn"><PMIcon name="printer"/> พิมพ์ {reviewSummary.total} ใบ</button>
-                        <button data-pm-action="save-pdf" onClick={()=>handleExportPDF('FULL_BATCH')} disabled={exportStatus.active || printBusy || orders.length === 0} className="pm-secondary-btn"><PMIcon name="download"/> Save PDF</button>
+                        <button data-pm-action="print" onClick={()=>handlePrint('FULL_BATCH')} disabled={orders.length === 0 || printBusy || exportStatus.active} className="pm-primary-btn"><PMIcon name="printer"/> พิมพ์ทั้งหมด {reviewSummary.total} ใบ</button>
+                        <details className="pm-menu-details">
+                          <summary className="pm-secondary-btn !w-auto !h-10 !px-4 !text-[12px] !font-bold inline-flex items-center gap-1.5"><PMIcon name="download" className="w-4 h-4"/> Save PDF ▾</summary>
+                          <div className="pm-menu-pop min-w-[210px]">
+                            <button type="button" data-pm-action="save-pdf" onClick={()=>handleExportPDF('READY_ONLY')} disabled={exportStatus.active||printBusy||reviewSummary.ready===0}>เฉพาะที่พร้อม ({reviewSummary.ready} ใบ)</button>
+                            <button type="button" onClick={()=>handleExportPDF('FULL_BATCH')} disabled={exportStatus.active||printBusy||orders.length===0}>ทั้งหมด ({reviewSummary.total} ใบ)</button>
+                          </div>
+                        </details>
                         <details className="pm-menu-details">
                           <summary aria-label="ตัวเลือกเพิ่มเติม">•••</summary>
-                          <div className="pm-menu-pop">
-                            <button type="button" onClick={()=>setThermalMode(!thermalMode)}>Thermal: {thermalMode?'เปิด':'ปิด'}</button>
-                            <button type="button" onClick={handleClearActiveBatch} disabled={orders.length===0 || loadingStatus.active}>ล้างออเดอร์</button>
+                          <div className="pm-menu-pop min-w-[220px]">
+                            <button type="button" data-pm-action="print-ready" onClick={()=>handlePrint('READY_ONLY')} disabled={orders.length===0||exportStatus.active||printBusy||reviewSummary.ready===0}>พิมพ์เฉพาะที่พร้อม {reviewSummary.ready} ใบ</button>
+                            <button type="button" onClick={()=>setThermalMode(!thermalMode)}>โหมด Thermal: {thermalMode?'เปิด':'ปิด'}</button>
+                            <div className="pm-menu-sep"></div>
+                            <button type="button" className="!text-[#cc3c4d]" onClick={handleClearActiveBatch} disabled={orders.length===0 || loadingStatus.active}>ล้างออเดอร์</button>
                           </div>
                         </details>
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 md:grid-cols-5 gap-2 mb-4">
-                      {[
-                        ['ALL','ทั้งหมด',reviewSummary.total,'blue'],['READY','พร้อมพิมพ์',reviewSummary.ready,'green'],['REVIEW_SKU','ตรวจสอบ SKU',reviewSummary.reviewSku,'amber'],['REVIEW_QTY','ตรวจสอบ Qty',reviewSummary.reviewQty,'red'],['UNMAPPED','ยังไม่ตั้งชื่อ',reviewSummary.unmapped,'slate']
-                      ].map(([status,label,value,tone])=><button key={status} onClick={()=>setReviewStatus(status)} className={`pm-summary-btn ${reviewStatus===status?'pm-summary-selected':''}`}><PMMetric label={label} value={value} tone={tone} compact /></button>)}<p className="text-xs text-slate-500">หนึ่งใบอาจมีปัญหาหลายประเภท จึงนับได้หลายช่อง</p>
-                    </div>
+                    {exceptionMode && <div data-pm-exception-mode className="pm-exception-mode-banner mb-4"><PMIcon name="alert" className="w-5 h-5 text-amber-600 shrink-0"/><div className="flex-1"><div className="text-sm font-extrabold text-amber-900">โหมดตรวจปัญหา • {exceptionRows.length} รายการ</div><div className="text-[12px] font-medium text-amber-800/80">ซ่อนรายการพร้อมพิมพ์ชั่วคราว เพื่อโฟกัสเฉพาะ Order ที่ต้องตัดสินใจ</div></div><button onClick={()=>setExceptionMode(false)} className="pm-secondary-btn !min-h-[34px]">ออกจากโหมดตรวจปัญหา</button></div>}
 
-                    {exceptionMode && <div data-pm-exception-mode className="pm-exception-mode-banner mb-4"><PMIcon name="alert" className="w-5 h-5 text-amber-600 shrink-0"/><div className="flex-1"><div className="text-sm font-black text-amber-900">โหมดตรวจปัญหา • {exceptionRows.length} รายการ</div><div className="text-[11px] font-semibold text-amber-700/70">ซ่อนรายการพร้อมพิมพ์ชั่วคราว เพื่อโฟกัสเฉพาะ Order ที่ต้องตัดสินใจ</div></div><button onClick={()=>setExceptionMode(false)} className="pm-secondary-btn">ออกจากโหมดตรวจปัญหา</button></div>}
-
-                    <div className="pm-card p-3 mb-4">
-                      <div className="flex flex-col xl:flex-row xl:items-center gap-2">
-                        <div className="relative flex-1 min-w-[220px]"><PMIcon name="search" className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input type="search" value={reviewSearch} onChange={(e)=>setReviewSearch(e.target.value)} placeholder="ค้นหา Order / SKU / ชื่อภายใน" className="pm-input !py-2.5 !pl-9"/></div>
-                        <select value={reviewPlatform} onChange={(e)=>setReviewPlatform(e.target.value)} className="pm-select"><option value="ALL">ทุกแพลตฟอร์ม</option><option value="SHOPEE">Shopee</option><option value="TIKTOK">TikTok</option></select>
-                        <select value={reviewStatus} onChange={(e)=>setReviewStatus(e.target.value)} className="pm-select"><option value="ALL">ทุกสถานะ</option><option value="READY">พร้อมพิมพ์</option><option value="REVIEW_SKU">ตรวจสอบ SKU</option><option value="REVIEW_QTY">ตรวจสอบ Qty</option><option value="UNMAPPED">ยังไม่ตั้งชื่อ</option></select>
-                        <div className="flex p-1 bg-slate-100 rounded-lg"><button onClick={()=>setPreviewMode('labels')} className={`pm-view-toggle ${previewMode==='labels'?'pm-view-toggle-active':''}`} title="พรีวิวหลายใบ" aria-label="พรีวิวหลายใบ"><PMIcon name="file" className="w-4 h-4"/></button><button onClick={()=>setPreviewMode('table')} className={`pm-view-toggle ${previewMode==='table'?'pm-view-toggle-active':''}`} title="มุมมองรายการ" aria-label="มุมมองรายการ"><PMIcon name="list" className="w-4 h-4"/></button></div>
-                        {(reviewSearch||reviewPlatform!=='ALL'||reviewStatus!=='ALL')&&<button onClick={()=>{setReviewSearch('');setReviewPlatform('ALL');setReviewStatus('ALL');}} className="pm-ghost-btn">ล้างตัวกรอง</button>}
+                    <div className="pm-filter-toolbar">
+                      <div className="pm-tab-bar" role="tablist" aria-label="กรองสถานะออเดอร์">
+                        <button type="button" role="tab" aria-selected={reviewStatus==='ALL' && !exceptionMode} onClick={()=>{setExceptionMode(false);setReviewStatus('ALL');}} className={`pm-tab-btn ${reviewStatus==='ALL' && !exceptionMode ? 'active' : ''}`}>ทั้งหมด <span className="opacity-70">{reviewSummary.total}</span></button>
+                        <button type="button" role="tab" aria-selected={reviewStatus==='READY' && !exceptionMode} onClick={()=>{setExceptionMode(false);setReviewStatus('READY');}} className={`pm-tab-btn ${reviewStatus==='READY' && !exceptionMode ? 'active' : ''}`}>พร้อมพิมพ์ <span className="opacity-70">{reviewSummary.ready}</span></button>
+                        <button type="button" role="tab" aria-selected={exceptionMode || ['REVIEW_SKU','REVIEW_QTY','UNMAPPED'].includes(reviewStatus)} onClick={()=>{setReviewStatus('ALL');setExceptionMode(true);}} className={`pm-tab-btn ${(exceptionMode || ['REVIEW_SKU','REVIEW_QTY','UNMAPPED'].includes(reviewStatus)) ? 'active' : ''}`}><span className="pm-status-dot bg-[#d98a00]" aria-hidden="true"></span>ต้องตรวจ <span className="opacity-70">{exceptionRows.length}</span></button>
                       </div>
-                      <div className="flex items-center justify-between gap-2 mt-2 px-1"><span className="text-[10px] font-bold text-slate-400">แสดง {FilteredOrders.length} จาก {MappedOrders.length} รายการ</span><span className="hidden md:inline text-[10px] font-bold text-slate-400">Filter / Pagination ใช้เฉพาะหน้าจอ • Print / Save PDF ใช้ Scope ที่ผู้ใช้เลือก</span></div>
+                      <div className="pm-filter-controls">
+                        <div className="relative"><PMIcon name="search" className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#7c7899] pointer-events-none"/><input type="search" value={reviewSearch} onChange={(e)=>setReviewSearch(e.target.value)} placeholder="ค้นหาออเดอร์ หรือสินค้า..." className="pm-input !py-2 !pl-9 !min-h-[38px] w-[220px]"/></div>
+                        <select value={reviewPlatform} onChange={(e)=>setReviewPlatform(e.target.value)} aria-label="แพลตฟอร์ม" className="pm-select !py-2 !min-h-[38px]"><option value="ALL">ทุกแพลตฟอร์ม</option><option value="SHOPEE">Shopee</option><option value="TIKTOK">TikTok</option></select>
+                        <div className="pm-tab-bar" role="group" aria-label="มุมมอง">
+                          <button type="button" onClick={()=>setPreviewMode('table')} className={`pm-tab-btn !min-h-[30px] !px-3 !text-[12px] ${previewMode==='table'?'active':''}`} title="มุมมองรายการ" aria-label="มุมมองรายการ">ตาราง</button>
+                          <button type="button" onClick={()=>setPreviewMode('labels')} className={`pm-tab-btn !min-h-[30px] !px-3 !text-[12px] ${previewMode==='labels'?'active':''}`} title="พรีวิวหลายใบ" aria-label="พรีวิวหลายใบ">การ์ด</button>
+                        </div>
+                        {(reviewSearch||reviewPlatform!=='ALL'||reviewStatus!=='ALL'||exceptionMode)&&<button type="button" onClick={()=>{setReviewSearch('');setReviewPlatform('ALL');setReviewStatus('ALL');setExceptionMode(false);}} className="pm-ghost-btn !min-h-[34px] !px-3 !text-xs">ล้าง</button>}
+                      </div>
                     </div>
 
-                    {exceptionRows.length>0&&(
-                      <div className="pm-card p-4 mb-4">
-                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-3"><div><div className="pm-section-kicker">รายการที่ต้องตรวจ (ตัวกรองคิวแยกจากรายการด้านล่าง)</div><div className="text-sm font-black text-slate-900">{filteredExceptionRows.length} รายการที่ต้องตัดสินใจ</div></div><div className="flex flex-wrap gap-2"><button onClick={openExceptionMode} className="pm-ghost-btn">โหมดตรวจปัญหา</button><select value={exceptionType} onChange={(e)=>setExceptionType(e.target.value)} className="pm-select !py-2"><option value="ALL">ทุก Exception</option><option value="REVIEW_QTY">Qty</option><option value="REVIEW_SKU">SKU</option><option value="UNMAPPED">Unmapped</option></select><input value={exceptionSearch} onChange={(e)=>setExceptionSearch(e.target.value)} placeholder="ค้นหา Exception" className="pm-input !py-2 w-[190px]"/></div></div>
-                        {currentException?<div className="rounded-xl border border-amber-200 bg-amber-50/55 p-3 flex flex-col xl:flex-row xl:items-center gap-3"><div className="flex-1 min-w-0"><div className="text-[10px] font-black text-amber-700">{safeExceptionCursor+1} / {filteredExceptionRows.length} • {(currentException.types||[]).join(' + ')}</div><div className="text-xs font-bold text-slate-700 mt-1 truncate">{currentException.order?.tracking||currentException.order?.orderId||'Order'}</div></div><div className="flex gap-2"><button onClick={()=>moveExceptionCursor(-1)} disabled={safeExceptionCursor<=0} className="pm-page-btn" title="ก่อนหน้า" aria-label="ก่อนหน้า">‹</button><button onClick={()=>moveExceptionCursor(1)} disabled={safeExceptionCursor>=filteredExceptionRows.length-1} className="pm-page-btn" title="ถัดไป" aria-label="ถัดไป">›</button><button onClick={()=>openExceptionInTable(currentException)} className="pm-secondary-btn">เปิดในรายการ</button><button data-pm-action="review-exception" onClick={()=>handleReviewException(currentException)} className="pm-secondary-btn">ตรวจรายการ</button></div></div>:<div className="text-xs font-bold text-slate-400 py-3">ไม่มี Exception ที่ตรงกับตัวกรอง</div>}
+                    {exceptionRows.length>0 && !exceptionMode && (
+                      <div className="pm-exception-strip">
+                        <div className="flex items-center gap-2.5 text-[13px] font-bold text-[#8a5300]">
+                          <PMIcon name="alert" className="w-4 h-4 shrink-0"/>
+                          <span>มี {exceptionRows.length} รายการรอตรวจเพิ่ม (SKU {reviewSummary.reviewSku} · Qty {reviewSummary.reviewQty} · ยังไม่ตั้งชื่อ {reviewSummary.unmapped})</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <select value={exceptionType} onChange={(e)=>setExceptionType(e.target.value)} aria-label="ประเภทปัญหา" className="pm-select !py-1 !min-h-[32px] !text-[12px]"><option value="ALL">ทุก Exception</option><option value="REVIEW_QTY">Qty</option><option value="REVIEW_SKU">SKU</option><option value="UNMAPPED">Unmapped</option></select>
+                          <button type="button" onClick={()=>moveExceptionCursor(-1)} disabled={safeExceptionCursor<=0} className="pm-page-btn !w-8 !h-8" title="ก่อนหน้า" aria-label="ก่อนหน้า">‹</button>
+                          <button type="button" onClick={()=>moveExceptionCursor(1)} disabled={safeExceptionCursor>=filteredExceptionRows.length-1} className="pm-page-btn !w-8 !h-8" title="ถัดไป" aria-label="ถัดไป">›</button>
+                          <button type="button" onClick={openExceptionMode} className="pm-secondary-btn !min-h-[32px] !px-3.5 !text-[12px]">ตรวจรายการ</button>
+                          {currentException && <button type="button" data-pm-action="review-exception" onClick={()=>handleReviewException(currentException)} className="pm-ghost-btn !min-h-[32px] !px-3 !text-[12px]">เปิดในรายการ ›</button>}
+                        </div>
                       </div>
                     )}
 
@@ -4976,72 +5003,39 @@
                     )}
 
                     {ReviewDisplayOrders.length>0&&<div className="pm-pagination mt-4"><div className="text-[11px] font-bold text-slate-400">หน้า {reviewPage} / {reviewDisplayPageCount} • แสดง {visibleReviewDisplayOrders.length} รายการ</div><div className="flex items-center gap-2"><select value={reviewPageSize} onChange={(e)=>{setReviewPageSize(Number(e.target.value));setReviewPage(1);}} className="pm-select !py-1.5"><option value="12">12/หน้า</option><option value="24">24/หน้า</option><option value="48">48/หน้า</option></select><button disabled={reviewPage<=1} onClick={()=>setReviewPage(p=>Math.max(1,p-1))} className="pm-page-btn">‹</button><button disabled={reviewPage>=reviewDisplayPageCount} onClick={()=>setReviewPage(p=>Math.min(reviewDisplayPageCount,p+1))} className="pm-page-btn">›</button></div></div>}
-                    {orders.length>0&&<div data-pm-review-action-dock className="pm-review-action-wrap no-print"><div data-pm-review-action-bar className="pm-review-action-bar"><div className="min-w-0"><div className="text-sm font-black text-slate-900">Batch ทั้งหมด {reviewSummary.total} รายการ</div><div className="text-[11px] font-semibold text-slate-500 mt-0.5">{exceptionRows.length>0?`พร้อม ${reviewSummary.ready} · ต้องตรวจ ${exceptionRows.length} (ไม่บล็อกการพิมพ์)`:`พร้อมพิมพ์ครบ ${reviewSummary.ready} รายการ`} • พิมพ์ทั้ง Batch ครั้งแรกจะถามยืนยันก่อนตั้งสถานะพิมพ์แล้ว (พิมพ์เฉพาะที่พร้อมและการพิมพ์ซ้ำไม่ตั้งสถานะ) • Save PDF ส่งออกไฟล์ PDF เท่านั้น ไม่ตั้งสถานะพิมพ์แล้ว • ระบบไม่ยืนยันว่ากระดาษออกจากเครื่องพิมพ์จริง</div></div><div className="flex flex-wrap gap-2 items-center">{exceptionRows.length>0&&<button onClick={openExceptionMode} className="pm-ghost-btn"><PMIcon name="alert"/> ตรวจ {exceptionRows.length} รายการ</button>}<button onClick={()=>handleExportPDF('FULL_BATCH')} disabled={exportStatus.active||printBusy||orders.length===0} className="pm-ghost-btn"><PMIcon name="download"/> Save PDF ทั้งหมด {reviewSummary.total} ใบ</button><button onClick={()=>handleExportPDF('READY_ONLY')} disabled={exportStatus.active||printBusy||reviewSummary.ready===0} className="pm-ghost-btn"><PMIcon name="download"/> Save PDF เฉพาะที่พร้อม {reviewSummary.ready} ใบ</button><button data-pm-action="print-ready" onClick={()=>handlePrint('READY_ONLY')} disabled={orders.length===0||exportStatus.active||printBusy||reviewSummary.ready===0} className="pm-secondary-btn"><PMIcon name="printer"/> พิมพ์เฉพาะที่พร้อม {reviewSummary.ready} ใบ</button><button onClick={()=>handlePrint('FULL_BATCH')} disabled={orders.length===0||exportStatus.active||printBusy} className="pm-secondary-btn"><PMIcon name="printer"/> {exceptionRows.length > 0 ? "พิมพ์รวมใบที่ยังไม่ตรวจ" : "พิมพ์"} {reviewSummary.total} ใบ</button></div></div></div>}
+                    {orders.length>0&&<div data-pm-review-action-dock className="pm-review-action-wrap no-print"><div data-pm-review-action-bar className="pm-review-action-bar pm-review-action-bar-quiet"><div className="min-w-0"><div className="text-[12px] font-semibold text-[#5d5a7a]">Batch {reviewSummary.total} ใบ · {exceptionRows.length>0?`พร้อม ${reviewSummary.ready} · ต้องตรวจ ${exceptionRows.length} (ไม่บล็อกการพิมพ์)`:`พร้อมพิมพ์ครบ ${reviewSummary.ready} ใบ`}</div><div className="text-[10px] font-medium text-[#7c7899] mt-0.5">พิมพ์ทั้ง Batch ครั้งแรกจะถามยืนยันก่อนตั้งสถานะพิมพ์แล้ว (พิมพ์เฉพาะที่พร้อมและการพิมพ์ซ้ำไม่ตั้งสถานะ) • Save PDF ส่งออกไฟล์ PDF เท่านั้น ไม่ตั้งสถานะพิมพ์แล้ว • Print / Save PDF ใช้ Scope ที่ผู้ใช้เลือก • ระบบไม่ยืนยันว่ากระดาษออกจากเครื่องพิมพ์จริง</div></div><div className="flex flex-wrap gap-2 items-center">{exceptionRows.length>0&&<button type="button" onClick={openExceptionMode} className="pm-ghost-btn !min-h-[32px] !text-[12px]">ตรวจ {exceptionRows.length} รายการ</button>}<button type="button" data-pm-action="save-pdf-ready" onClick={()=>handleExportPDF('READY_ONLY')} disabled={exportStatus.active||printBusy||reviewSummary.ready===0} className="pm-ghost-btn !min-h-[32px] !text-[12px]">Save PDF เฉพาะที่พร้อม</button><button type="button" data-pm-action="save-pdf-full" onClick={()=>handleExportPDF('FULL_BATCH')} disabled={exportStatus.active||printBusy||orders.length===0} className="pm-ghost-btn !min-h-[32px] !text-[12px]">Save PDF ทั้งหมด</button><button type="button" data-pm-action="print-ready" onClick={()=>handlePrint('READY_ONLY')} disabled={orders.length===0||exportStatus.active||printBusy||reviewSummary.ready===0} className="pm-ghost-btn !min-h-[32px] !text-[12px]">พิมพ์เฉพาะที่พร้อม</button><button type="button" data-pm-action="print-full" onClick={()=>handlePrint('FULL_BATCH')} disabled={orders.length===0||exportStatus.active||printBusy} className="pm-secondary-btn !min-h-[32px] !text-[12px]">พิมพ์ทั้งหมด {reviewSummary.total} ใบ</button></div></div></div>}
                   </section>
                 )}
 
                 {activeView === 'marketplace-registry' && (
                   <section data-pm-view="marketplace-registry" className="pm-page">
-                    {nameTransferPanel}
-                    <div className="pm-page-head"><div><div className="pm-eyebrow">Marketplace Catalog</div><h2 className="pm-page-title">ทะเบียนสินค้า Marketplace</h2><p className="pm-page-subtitle">ตั้งชื่อแพ็กได้ทุก SKU/ตัวเลือก รวมถึงสินค้าที่ไม่มี Seller SKU หรือไม่มีแถว SKU ด้วย Product ID ที่ระบุตัวได้แน่นอน</p></div><div className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-black"><PMIcon name="shield"/> {cloudMode ? 'Cloud Registry • Exact SKU Only' : 'Local Registry • Exact SKU Only'}</div></div>
-
-                    {marketplaceRegistryLoadError && <div role="alert" className="pm-card mb-4 border-2 border-amber-300 bg-amber-50 p-4"><div className="text-sm font-black text-amber-900">อ่านทะเบียนเดิมไม่สำเร็จ</div><div className="mt-1 text-xs font-semibold text-amber-800">{marketplaceRegistryLoadError} • ระบบคงข้อมูลเดิมไว้จนกว่าจะเลือกนำเข้าและยืนยันสร้างทะเบียนใหม่</div></div>}
-
-                    <div className="grid md:grid-cols-2 gap-3 mb-4">
-                      {['TIKTOK','SHOPEE'].map(platform => { const item = marketplaceRegistrySummary?.[platform]; return <div key={platform} className="pm-card p-4"><div className="flex items-center justify-between"><div className="text-xs font-black uppercase tracking-wider text-slate-500">{platform === 'TIKTOK' ? 'TikTok' : 'Shopee'}</div><span className={`text-[11px] font-black px-2 py-1 rounded-full ${item?.captureDate ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{item?.captureDate ? `นำเข้า ${item.captureDate}` : 'ยังไม่มีข้อมูล'}</span></div><div className="grid grid-cols-3 gap-2 mt-3"><div className="pm-mini-stat"><span>สินค้า</span><strong>{item?.productCount || 0}</strong></div><div className="pm-mini-stat"><span>แถว SKU/ตัวเลือก</span><strong>{item?.skuRowCount || 0}</strong></div><div className="pm-mini-stat"><span>แถวไม่มี Seller SKU</span><strong>{item?.sellerSkuMissingCount || 0}</strong></div></div><div className="text-xs font-semibold text-slate-400 mt-2">ร้าน: {item?.shop || 'ยังไม่ได้นำเข้า'} • สินค้าที่ไม่มี SKU ทุกตัวเลือก: {item?.productsWithoutAnySellerSkuCount || 0}</div></div>; })}
-                    </div>
-
-                    {!cloudMode && (marketplaceRegistry?.localProducts || []).length > 0 && <details className="pm-card p-4 mb-4">
-                      <summary className="cursor-pointer text-sm font-bold text-slate-900">สินค้าที่สร้างใน Local ({marketplaceRegistry.localProducts.length})</summary>
-                      <p className="mt-2 text-xs text-slate-700">รายการเหล่านี้อยู่ในเครื่องนี้และรวมในไฟล์ส่งออกชื่อสินค้า</p>
-                      <div className="mt-2 max-h-64 overflow-y-auto">{marketplaceRegistry.localProducts.map(product => <div key={product.id} className="border-t border-slate-200 py-2 text-xs text-slate-700"><div className="font-bold text-slate-900 break-words">{product.productText}</div><div>ตัวเลือก: {product.variantText || 'ไม่มีในใบ'} · SKU: {product.sellerSku || 'ไม่มี'} · ชื่อในคลัง: {product.shortName} · {product.platform}</div></div>)}</div>
-                    </details>}
-                    <div className="grid xl:grid-cols-2 gap-3 mb-4">
-                      {['TIKTOK','SHOPEE'].map(platform => <div key={platform} className="pm-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"><div><div className="text-sm font-black text-slate-900">นำเข้า {platform === 'TIKTOK' ? 'TikTok' : 'Shopee'}</div><div className="text-xs font-semibold text-slate-500 mt-1">เลือกไฟล์ Registry JSON ของแพลตฟอร์มนี้ • แทนเฉพาะทะเบียนแพลตฟอร์มเดียวกัน</div></div><label className={`pm-secondary-btn cursor-pointer shrink-0 ${marketplaceRegistryBusy ? 'opacity-50 pointer-events-none' : ''}`}><PMIcon name="upload"/> เลือกไฟล์ JSON<input type="file" accept=".json,application/json" disabled={marketplaceRegistryBusy} className="hidden" onChange={event => handleMarketplaceRegistryImport(event, platform)}/></label></div>)}
-                    </div>
-
-                    <div data-pm-registry-cloud-sync className="pm-card p-4 mb-4">
-                      <div className="font-black text-sm text-slate-800">Cloud Registry</div>
-                      <p className="text-xs font-semibold text-slate-500 mt-1">{cloudMode
-                        ? 'ทะเบียน TikTok และ Shopee โหลดจากฐานข้อมูลกลางโดยอัตโนมัติ การนำเข้า JSON จะอัปเดตฐานกลางและตรวจ Revision'
-                        : 'ซิงก์ทะเบียน TikTok และ Shopee ผ่านหน้าจัดการที่ไม่โหลดสคริปต์จาก CDN ภายนอก • ไม่ส่งข้อมูลลูกค้าหรือคลัง Mapping ขึ้น Cloud'}</p>
-                      {!cloudMode && <a href="./registry-sync.html" rel="noopener noreferrer" className="pm-secondary-btn inline-flex mt-3">เปิดหน้าซิงก์ทะเบียนอย่างปลอดภัย</a>}
-                    </div>
-
-                    <div className="pm-card p-4 mb-4"><div className="flex flex-wrap gap-2 items-center justify-between"><div className="flex flex-wrap gap-2"><button onClick={()=>{setMarketplaceRegistryPlatformFilter('TIKTOK'); setRegistryLinkRowIndex(0);}} className={`pm-chip ${marketplaceRegistryPlatformFilter==='TIKTOK'?'pm-chip-active':''}`}>TikTok</button><button onClick={()=>{setMarketplaceRegistryPlatformFilter('SHOPEE'); setRegistryLinkRowIndex(0);}} className={`pm-chip ${marketplaceRegistryPlatformFilter==='SHOPEE'?'pm-chip-active':''}`}>Shopee</button></div><div className="flex items-center gap-2"><input aria-label="ค้นหาทะเบียนสินค้า" value={marketplaceRegistrySearch} onChange={event=>setMarketplaceRegistrySearch(event.target.value)} placeholder="ค้นหาชื่อ, ID, Seller SKU..." className="pm-input !py-2 min-w-[220px]"/></div></div></div>
-
-                    {(
-                      <div data-pm-registry-assignments className="pm-card p-4 mb-4">
-                        <div className="flex flex-wrap gap-3 items-center justify-between">
+                    <div className="pm-open-head">
+                      <div>
+                        <h2 className="pm-page-title">ชื่อสินค้า</h2>
+                        <p className="pm-page-subtitle">ตั้งชื่อสั้นสำหรับป้ายแพ็กจากทะเบียนสินค้า TikTok และ Shopee · กรุณาตรวจสอบก่อนพิมพ์</p>
+                      </div>
+                      <details className="pm-menu-details pm-add-sku-details">
+                        <summary className="pm-primary-btn !w-auto !h-10 !px-5 !text-[13px] !font-bold inline-flex items-center gap-1.5"><PMIcon name="plus" className="w-4 h-4"/> ผูก SKU ใหม่</summary>
+                        <div className="pm-menu-pop !min-w-[440px] !p-4 !gap-3" data-pm-add-registry-sku>
+                          <div className="text-[14px] font-extrabold text-[#25234a]">เพิ่ม SKU ใหม่ / ผูกชื่อกับทะเบียน</div>
                           <div>
-                            <h3 className="text-base font-black text-slate-900">ผูกทะเบียนสินค้ากับชื่อภายใน PPG</h3>
-                            <p className="text-xs font-semibold text-slate-500 mt-1">ตั้งชื่อสั้นสำหรับป้ายแพ็กด้วย Seller SKU หรือ Product ID + Model ID/ตัวเลือก • ไม่มี Keyword/Fuzzy Fallback</p>
-                            <p className="text-[11px] font-semibold text-amber-700 mt-1">รายชื่อยืนยันจากทะเบียนสินค้า PPG กรุณาตรวจสอบก่อนพิมพ์ • หาก PDF ไม่มีตัวระบุชัดเจน ยังต้องตรวจออเดอร์เอง</p>
+                            <label className="block text-xs font-semibold text-[#5d5a7a] mb-1">เลือกสินค้า/ตัวเลือกในทะเบียน ({marketplaceRegistryPlatformFilter})</label>
+                            <select
+                              aria-label="เลือกสินค้าในทะเบียนสำหรับผูก SKU"
+                              value={registryLinkRowIndex}
+                              onChange={e => setRegistryLinkRowIndex(Number(e.target.value))}
+                              className="pm-select w-full !text-xs"
+                            >
+                              {brandScopedRegistryNamingRows.map((r, idx) => (
+                                <option key={idx} value={idx}>
+                                  {String(r.productId || r.itemId || '')} | {r.sellerSku ? r.sellerSku + ' | ' : ''}{r.variantName ? r.variantName + ' | ' : ''}{String(r.productName || r.title || '').slice(0, 40)}
+                                </option>
+                              ))}
+                            </select>
                           </div>
-                          <span className="rounded-lg bg-blue-50 text-blue-700 font-black text-xs px-3 py-2">
-                            มีชื่อสำหรับจับคู่ {selectedMarketplaceAssignmentCoverage}/{registryNameStats.all} แถว
-                          </span>
-                        </div>
-                        <div data-pm-add-registry-sku className="p-3 my-3 bg-slate-50 rounded-lg border border-slate-200">
-                          <h4 className="text-sm font-bold text-slate-800 mb-2">เพิ่ม SKU ใหม่ / ผูกชื่อกับทะเบียน</h4>
-                          <div className="grid grid-cols-1 md:grid-cols-4 gap-2 items-end">
-                            <div className="md:col-span-2">
-                              <label className="block text-xs font-semibold text-slate-600 mb-1">เลือกสินค้า/ตัวเลือกในทะเบียน ({marketplaceRegistryPlatformFilter})</label>
-                              <select
-                                aria-label="เลือกสินค้าในทะเบียนสำหรับผูก SKU"
-                                value={registryLinkRowIndex}
-                                onChange={e => setRegistryLinkRowIndex(Number(e.target.value))}
-                                className="pm-input text-xs w-full"
-                              >
-                                {brandScopedRegistryNamingRows.map((r, idx) => (
-                                  <option key={idx} value={idx}>
-                                    {String(r.productId || r.itemId || '')} | {r.sellerSku ? r.sellerSku + ' | ' : ''}{r.variantName ? r.variantName + ' | ' : ''}{String(r.productName || r.title || '').slice(0, 40)}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
+                          <div className="grid grid-cols-2 gap-2">
                             <div>
-                              <label className="block text-xs font-semibold text-slate-600 mb-1">Seller SKU ใหม่จากป้าย</label>
+                              <label className="block text-xs font-semibold text-[#5d5a7a] mb-1">Seller SKU ใหม่จากป้าย</label>
                               <input
                                 aria-label="Seller SKU ใหม่"
                                 placeholder="เช่น 5 ห่อ HOYA..."
@@ -5051,165 +5045,239 @@
                               />
                             </div>
                             <div>
-                              <label className="block text-xs font-semibold text-slate-600 mb-1">ชื่อบนป้ายแพ็ก (Internal Name)</label>
-                              <div className="flex gap-2">
-                                <input
-                                  aria-label="ชื่อบนป้ายแพ็กสำหรับ SKU ใหม่"
-                                  placeholder="เช่น HOYA ฟ้า 5 ห่อ"
-                                  value={registryLinkShortName}
-                                  onChange={e => setRegistryLinkShortName(e.target.value)}
-                                  className="pm-input text-xs w-full"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={handleLinkNewRegistrySku}
-                                  disabled={!registryLinkSellerSku.trim() || !registryLinkShortName.trim() || registryAssignmentsBusy}
-                                  className="pm-primary-btn !py-1 text-xs whitespace-nowrap"
-                                >
-                                  ผูก SKU ใหม่เข้าทะเบียน
-                                </button>
-                              </div>
+                              <label className="block text-xs font-semibold text-[#5d5a7a] mb-1">ชื่อบนป้ายแพ็ก</label>
+                              <input
+                                aria-label="ชื่อบนป้ายแพ็กสำหรับ SKU ใหม่"
+                                placeholder="เช่น HOYA ฟ้า 5 ห่อ"
+                                value={registryLinkShortName}
+                                onChange={e => setRegistryLinkShortName(e.target.value)}
+                                className="pm-input text-xs w-full"
+                              />
                             </div>
                           </div>
+                          <button
+                            type="button"
+                            onClick={handleLinkNewRegistrySku}
+                            disabled={!registryLinkSellerSku.trim() || !registryLinkShortName.trim() || registryAssignmentsBusy}
+                            className="pm-primary-btn w-full !min-h-[36px] text-xs"
+                          >
+                            ผูก SKU ใหม่เข้าทะเบียน
+                          </button>
                         </div>
-                        <div data-pm-registry-brand-filters className="flex flex-wrap gap-2 mt-3 pb-2 border-b border-slate-100">
-                          {[
-                            { value: 'ALL', label: 'ทั้งหมด', count: registryBrandCounts.ALL },
-                            ...(localRegistryBootstrapApi?.REGISTRY_BRAND_CATEGORIES || [
-                              { id: 'HOYA_BABY', label: 'HOYA Baby' },
-                              { id: 'HAKU_BABY', label: 'HAKU Baby' },
-                              { id: 'EXCARE', label: 'EXCARE' },
-                              { id: 'NONO', label: 'NONO' },
-                              { id: 'HOYA_OTHER', label: 'HOYA อื่นๆ' },
-                              { id: 'OTHER', label: 'สินค้าอื่นๆ' }
-                            ]).map(cat => ({
-                              value: cat.id,
-                              label: cat.label,
-                              count: registryBrandCounts[cat.id] || 0
-                            }))
-                          ].map(option => <button key={option.value} type="button"
-                            data-pm-brand-chip={option.value}
-                            aria-pressed={registryBrandFilter === option.value}
-                            className={`pm-chip ${registryBrandFilter === option.value ? 'pm-chip-active' : ''}`}
-                            onClick={() => { setRegistryBrandFilter(option.value); setRegistryLinkRowIndex(0); }}>
-                            {option.label} ({option.count})
-                          </button>)}
-                        </div>
-                        <div data-pm-registry-name-filters className="flex flex-wrap gap-2 mt-3">
-                          {[
-                            { value: 'all', label: 'ทั้งหมด', count: registryNameStats.all },
-                            { value: 'unnamed', label: 'ยังไม่ตั้งชื่อ', count: registryNameStats.unnamed },
-                            { value: 'needsReview', label: 'ชื่อขัดกัน / ต้องตรวจ', count: registryNameStats.needsReview },
-                            { value: 'missingSku', label: 'ไม่มี Seller SKU', count: registryNameStats.missingSku },
-                            { value: 'duplicateSku', label: 'SKU ซ้ำ', count: registryNameStats.duplicateSku },
-                            { value: 'productOnly', label: 'ไม่มีแถว SKU/ตัวเลือก', count: registryNameStats.productOnly }
-                          ].map(option => <button key={option.value} type="button"
-                            aria-pressed={registryNameStatusFilter === option.value}
-                            className={`pm-chip ${registryNameStatusFilter === option.value ? 'pm-chip-active' : ''}`}
-                            onClick={() => setRegistryNameStatusFilter(option.value)}>
-                            {option.label} ({option.count})
-                          </button>)}
-                          <button type="button" className="pm-ghost-btn !py-1.5" onClick={() => {
-                            setMarketplaceRegistrySearch('');
-                            setRegistryBrandFilter('ALL');
-                            setRegistryNameStatusFilter('all');
-                            setRegistryNamePage(1);
-                          }}>ล้างตัวกรองทั้งหมด</button>
-                        </div>
-                        <div aria-live="polite" className="mt-2 text-[11px] font-semibold text-slate-500">
-                          แสดง {filteredRegistryNameRows.length} จาก {registryNamingRows.length} แถวใน {marketplaceRegistryPlatformFilter === 'TIKTOK' ? 'TikTok' : 'Shopee'} • จำนวนตามสถานะด้านบนอิงทุกแถวของแพลตฟอร์มนี้ ก่อนใช้ตัวกรองแบรนด์และคำค้น
-                          {(registryBrandFilter !== 'ALL' || marketplaceRegistrySearch || registryNameStatusFilter !== 'all') && <span className="text-blue-700"> • ตัวกรองที่ใช้: {registryBrandFilter !== 'ALL' ? registryBrandFilter : ''}{marketplaceRegistrySearch ? ` ${marketplaceRegistrySearch}` : ''}{registryNameStatusFilter !== 'all' ? ` ${registryNameStatusFilter}` : ''}</span>}
-                        </div>
-                        {selectedMarketplaceRegistry && (
-                          <div className="overflow-x-auto mt-3 max-h-[560px] overflow-y-auto">
-                            <table className="pm-table min-w-[960px]">
-                              <thead><tr><th>Marketplace SKU / สินค้า</th><th>สถานะ</th><th>ชื่อบนป้ายแพ็ก (แก้ไขได้)</th><th>บันทึก</th></tr></thead>
-                              <tbody>
-                                {visibleRegistryNameRows.map((row, index) => {
-                                    const platform = marketplaceRegistryPlatformFilter;
-                                    const sku = String(row.sellerSku || '').trim();
-                                    const productId = String(row.productId || row.itemId || '').trim();
-                                    const rowEvidence = getRegistryRowEvidence(platform, row);
-                                    const rowMatch = registryNameRowMatches.get(row) || null;
-                                    const assignment = rowMatch?.status === 'matched' ? rowMatch.assignment : null;
-                                    const savedNames = getRegistryRowSavedNames(platform, row);
-                                    const nameConflict = rowMatch?.reason === 'registry_name_conflict_or_stale' ||
-                                      rowMatch?.reason === 'registry_identity_changed' || savedNames.length > 1;
-                                    const saveEvidence = rowEvidence;
-                                    const key = [platform, productId, row.modelId || '', row.variantName || ''].join(':');
-                                    const draft = Object.prototype.hasOwnProperty.call(registryNameDrafts, key)
-                                      ? registryNameDrafts[key] : assignment?.shortName || '';
-                                    const sellerSkuNeedsCatalog = Boolean(sku && rowEvidence.identityType === 'catalog_row');
-                                    const canSave = Boolean(productId && draft.trim() && !registryAssignmentsBusy);
-                                    return <tr key={platform + '-' + (row.modelId || row.productId || row.itemId) + '-' + ((registryNamePage - 1) * registryNamePageSize + index)}>
-                                      <td>
-                                        <div className="font-mono text-xs font-black text-blue-900">{sku || 'ไม่มี Seller SKU'}</div>
-                                        <div className="text-[11px] text-slate-600">{row.productName || row.title || '-'}{row.variantName ? ' • ' + row.variantName : ''}</div>
-                                        <div className="font-mono text-[10px] text-slate-500 mt-1">Product ID: {productId}{row.modelId ? ' • Model: ' + row.modelId : ''}</div>
-                                      </td>
-                                      <td><span className={`text-xs font-black ${assignment ? 'text-emerald-700' : 'text-amber-700'}`}>
-                                        {nameConflict ? `ชื่อขัดกัน: ${savedNames.join(' / ')} • ตรวจและยืนยันชื่อที่จะใช้` : assignment ? 'มีชื่อสำหรับจับคู่' :
-                                          row.sourceRowType === 'product_only' ? 'ไม่มีแถว SKU • ตั้งชื่อด้วย Product ID' :
-                                          !sku ? 'ไม่มี SKU • ใช้ Product/Model' :
-                                          sellerSkuNeedsCatalog ? 'SKU ซ้ำ • ใช้ Product/Model' :
-                                          'รอชื่อภายใน'}
-                                      </span></td>
-                                      <td><input aria-label={`ชื่อภายใน ${productId} ${row.modelId || row.variantName || ''}`} className="pm-input !py-2 min-w-[220px]"
-                                        value={draft} maxLength={150} disabled={!productId || registryAssignmentsBusy}
-                                        placeholder="ชื่อสินค้าในคลัง PPG" onChange={event => setRegistryNameDrafts(prev =>
-                                          ({ ...prev, [key]: event.target.value }))} /></td>
-                                      <td><button type="button" className="pm-secondary-btn !py-2" disabled={!canSave}
-                                        onClick={() => handleSaveRegistryRowName(platform, row, saveEvidence, draft)
-                                          .catch(error => showToast('บันทึกไม่ได้: ' + error.message, 'error'))}>
-                                        ยืนยัน
-                                      </button></td>
-                                    </tr>;
-                                  })}
-                              </tbody>
-                            </table>
-                            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                              <p className="text-[11px] font-semibold text-slate-500">แสดง {(registryNamePage - 1) * registryNamePageSize + (filteredRegistryNameRows.length ? 1 : 0)}–{Math.min(registryNamePage * registryNamePageSize, filteredRegistryNameRows.length)} จาก {filteredRegistryNameRows.length} แถว • SKU ว่างหรือซ้ำ ใช้ Product ID + Model ID/ตัวเลือกแทน</p>
+                      </details>
+                    </div>
+
+                    <div className="mb-4">
+                      <div className="pm-tab-bar" role="tablist" aria-label="หมวดชื่อสินค้า">
+                        <button type="button" role="tab" aria-selected="false" className="pm-tab-btn" onClick={() => navigateView('sku')}>ชื่อที่ผูกไว้ ({registryAssignments?.entries?.length || 0})</button>
+                        <button type="button" role="tab" aria-selected="true" className="pm-tab-btn active" onClick={() => navigateView('marketplace-registry')}>ทะเบียน Marketplace</button>
+                      </div>
+                    </div>
+
+                    {marketplaceRegistryLoadError && <div role="alert" className="pm-card mb-4 border-2 border-amber-300 bg-amber-50 p-4"><div className="text-sm font-black text-amber-900">อ่านทะเบียนเดิมไม่สำเร็จ</div><div className="mt-1 text-xs font-semibold text-amber-800">{marketplaceRegistryLoadError} • ระบบคงข้อมูลเดิมไว้จนกว่าจะเลือกนำเข้าและยืนยันสร้างทะเบียนใหม่</div></div>}
+
+                    {/* Layer 1: Compact platform summary strip + ••• utility menu */}
+                    <div className="pm-reg-summary-grid">
+                      {['SHOPEE','TIKTOK'].map(platform => {
+                        const item = marketplaceRegistrySummary?.[platform];
+                        const isSelected = marketplaceRegistryPlatformFilter === platform;
+                        return (
+                          <button key={platform} type="button" onClick={() => { setMarketplaceRegistryPlatformFilter(platform); setRegistryLinkRowIndex(0); }} className={`pm-card pm-reg-mini-card text-left transition ${isSelected ? 'ring-2 ring-[#6a55ea]/30 !bg-white/90' : 'hover:!bg-white/85'}`}>
+                            <div className="min-w-0">
                               <div className="flex items-center gap-2">
-                                <button type="button" className="pm-secondary-btn !py-1.5" disabled={registryNamePage <= 1} onClick={() => setRegistryNamePage(page => Math.max(1, page - 1))}>ก่อนหน้า</button>
-                                <span className="text-xs font-black text-slate-700">หน้า {registryNamePage}/{registryNamePageCount}</span>
-                                <button type="button" className="pm-secondary-btn !py-1.5" disabled={registryNamePage >= registryNamePageCount} onClick={() => setRegistryNamePage(page => Math.min(registryNamePageCount, page + 1))}>ถัดไป</button>
+                                <span className={`pm-status !mt-0 ${platform === 'TIKTOK' ? 'pm-status-dark' : 'pm-status-orange'}`}>{platform === 'TIKTOK' ? 'TikTok' : 'Shopee'}</span>
+                                <span className="text-[11px] font-semibold text-[#7c7899]">{item?.captureDate ? `นำเข้า ${item.captureDate}` : 'ยังไม่มีข้อมูล'}</span>
                               </div>
+                              <div className="pm-reg-mini-meta truncate mt-1.5">ร้าน: {item?.shop || 'ยังไม่ได้นำเข้า'} · ไม่มี SKU: {item?.sellerSkuMissingCount || 0} แถว</div>
                             </div>
+                            <div className="pm-reg-mini-stat">
+                              <strong>{item?.productCount || 0}</strong>
+                              <span className="!text-[#5d5a7a] !font-semibold">{item?.skuRowCount || 0} แถว SKU</span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                      <details className="pm-menu-details">
+                        <summary aria-label="เครื่องมือทะเบียน Marketplace">•••</summary>
+                        <div className="pm-menu-pop min-w-[230px]" data-pm-registry-cloud-sync>
+                          <label className={marketplaceRegistryBusy ? 'opacity-50 pointer-events-none' : ''}><PMIcon name="upload" className="w-4 h-4"/> นำเข้า JSON Shopee<input type="file" accept=".json,application/json" disabled={marketplaceRegistryBusy} className="hidden" onChange={event => handleMarketplaceRegistryImport(event, 'SHOPEE')}/></label>
+                          <label className={marketplaceRegistryBusy ? 'opacity-50 pointer-events-none' : ''}><PMIcon name="upload" className="w-4 h-4"/> นำเข้า JSON TikTok<input type="file" accept=".json,application/json" disabled={marketplaceRegistryBusy} className="hidden" onChange={event => handleMarketplaceRegistryImport(event, 'TIKTOK')}/></label>
+                          {!cloudMode && <><div className="pm-menu-sep"></div><a href="./registry-sync.html" rel="noopener noreferrer"><PMIcon name="refresh" className="w-4 h-4"/> ซิงก์ทะเบียน Cloud</a></>}
+                        </div>
+                      </details>
+                    </div>
+
+                    {/* Layer 2: Single clean filter toolbar */}
+                    <div className="pm-filter-toolbar" data-pm-registry-assignments>
+                      <div className="pm-filter-controls">
+                        <div className="pm-tab-bar" role="group" aria-label="แพลตฟอร์มทะเบียน">
+                          <button type="button" onClick={()=>{setMarketplaceRegistryPlatformFilter('SHOPEE'); setRegistryLinkRowIndex(0);}} className={`pm-tab-btn !min-h-[32px] !px-4 !text-[12px] ${marketplaceRegistryPlatformFilter==='SHOPEE'?'active':''}`}>Shopee</button>
+                          <button type="button" onClick={()=>{setMarketplaceRegistryPlatformFilter('TIKTOK'); setRegistryLinkRowIndex(0);}} className={`pm-tab-btn !min-h-[32px] !px-4 !text-[12px] ${marketplaceRegistryPlatformFilter==='TIKTOK'?'active':''}`}>TikTok</button>
+                        </div>
+                        <select
+                          aria-label="กรองตามแบรนด์"
+                          data-pm-registry-brand-filters
+                          value={registryBrandFilter}
+                          onChange={(e) => { setRegistryBrandFilter(e.target.value); setRegistryLinkRowIndex(0); }}
+                          className="pm-select !py-2 !min-h-[38px]"
+                        >
+                          <option value="ALL">ทุกแบรนด์ ({registryBrandCounts.ALL})</option>
+                          {(localRegistryBootstrapApi?.REGISTRY_BRAND_CATEGORIES || [
+                            { id: 'HOYA_BABY', label: 'HOYA Baby' },
+                            { id: 'HAKU_BABY', label: 'HAKU Baby' },
+                            { id: 'EXCARE', label: 'EXCARE' },
+                            { id: 'NONO', label: 'NONO' },
+                            { id: 'HOYA_OTHER', label: 'HOYA อื่นๆ' },
+                            { id: 'OTHER', label: 'สินค้าอื่นๆ' }
+                          ]).map(cat => (
+                            <option key={cat.id} value={cat.id} data-pm-brand-chip={cat.id}>{cat.label} ({registryBrandCounts[cat.id] || 0})</option>
+                          ))}
+                        </select>
+                        <div className="sr-only" aria-hidden="true">
+                          {[
+                            { value: 'ALL', label: 'ทั้งหมด' },
+                            ...(localRegistryBootstrapApi?.REGISTRY_BRAND_CATEGORIES || [])
+                          ].map(option => <button key={option.value} type="button" tabIndex={-1} data-pm-brand-chip={option.value} onClick={() => setRegistryBrandFilter(option.value)}>{option.label}</button>)}
+                        </div>
+                        <div className="pm-tab-bar" data-pm-registry-name-filters role="group" aria-label="สถานะรายการ">
+                          <button type="button" aria-pressed={registryNameStatusFilter==='all'} onClick={()=>setRegistryNameStatusFilter('all')} className={`pm-tab-btn !min-h-[32px] !px-3.5 !text-[12px] ${registryNameStatusFilter==='all'?'active':''}`}>ทั้งหมด ({registryNameStats.all})</button>
+                          <button type="button" aria-pressed={registryNameStatusFilter==='unnamed'} onClick={()=>setRegistryNameStatusFilter('unnamed')} className={`pm-tab-btn !min-h-[32px] !px-3.5 !text-[12px] ${registryNameStatusFilter==='unnamed'?'active':''}`}>ยังไม่ตั้งชื่อ ({registryNameStats.unnamed})</button>
+                          <button type="button" aria-pressed={registryNameStatusFilter==='needsReview'} onClick={()=>setRegistryNameStatusFilter('needsReview')} className={`pm-tab-btn !min-h-[32px] !px-3.5 !text-[12px] ${registryNameStatusFilter==='needsReview'?'active':''}`}>ชื่อขัดกัน / ต้องตรวจ ({registryNameStats.needsReview})</button>
+                        </div>
+                        <details className="pm-menu-details">
+                          <summary className="!w-auto !px-3.5 !text-[12px] !font-semibold !h-[36px] inline-flex items-center gap-1">{registryNameStatusFilter==='missingSku' ? 'ไม่มี SKU' : registryNameStatusFilter==='duplicateSku' ? 'SKU ซ้ำ' : registryNameStatusFilter==='productOnly' ? 'ไม่มีแถว SKU/ตัวเลือก' : 'ตัวกรองอื่น ▾'}</summary>
+                          <div className="pm-menu-pop min-w-[220px]">
+                            <button type="button" onClick={()=>setRegistryNameStatusFilter('missingSku')}>ไม่มี Seller SKU ({registryNameStats.missingSku})</button>
+                            <button type="button" onClick={()=>setRegistryNameStatusFilter('duplicateSku')}>SKU ซ้ำ ({registryNameStats.duplicateSku})</button>
+                            <button type="button" onClick={()=>setRegistryNameStatusFilter('productOnly')}>ไม่มีแถว SKU/ตัวเลือก ({registryNameStats.productOnly})</button>
+                            <div className="pm-menu-sep"></div>
+                            <button type="button" onClick={() => { setMarketplaceRegistrySearch(''); setRegistryBrandFilter('ALL'); setRegistryNameStatusFilter('all'); setRegistryNamePage(1); }}>ล้างตัวกรองทั้งหมด</button>
                           </div>
+                        </details>
+                      </div>
+                      <div className="relative">
+                        <PMIcon name="search" className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#7c7899] pointer-events-none"/>
+                        <input aria-label="ค้นหาทะเบียนสินค้า" value={marketplaceRegistrySearch} onChange={event=>setMarketplaceRegistrySearch(event.target.value)} placeholder="ค้นหาชื่อ, ID, Seller SKU..." className="pm-input !py-2 !pl-9 !min-h-[38px] w-[220px]"/>
+                      </div>
+                    </div>
+
+                    {/* Layer 3: Clean inline editable table */}
+                    <div className="pm-card overflow-hidden mb-4">
+                      <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-white/80 bg-white/40 text-[12px] font-semibold text-[#5d5a7a]">
+                        <span aria-live="polite">แสดง {filteredRegistryNameRows.length} จาก {registryNamingRows.length} แถว · ผูกชื่อแล้ว <strong className="text-[#157a50]">{selectedMarketplaceAssignmentCoverage}/{registryNameStats.all}</strong></span>
+                        {(registryBrandFilter !== 'ALL' || marketplaceRegistrySearch || registryNameStatusFilter !== 'all') && (
+                          <button type="button" className="text-[#4535b8] font-bold hover:underline" onClick={() => { setMarketplaceRegistrySearch(''); setRegistryBrandFilter('ALL'); setRegistryNameStatusFilter('all'); setRegistryNamePage(1); }}>ล้างตัวกรอง</button>
                         )}
                       </div>
-                    )}
+                      {selectedMarketplaceRegistry ? (
+                        <div className="overflow-x-auto max-h-[580px] overflow-y-auto">
+                          <table className="pm-table min-w-[880px]">
+                            <thead><tr><th>สินค้า / Seller SKU</th><th>สถานะ</th><th>ชื่อบนป้ายแพ็ก</th><th className="text-right">บันทึก</th></tr></thead>
+                            <tbody>
+                              {visibleRegistryNameRows.map((row, index) => {
+                                const platform = marketplaceRegistryPlatformFilter;
+                                const sku = String(row.sellerSku || '').trim();
+                                const productId = String(row.productId || row.itemId || '').trim();
+                                const rowEvidence = getRegistryRowEvidence(platform, row);
+                                const rowMatch = registryNameRowMatches.get(row) || null;
+                                const assignment = rowMatch?.status === 'matched' ? rowMatch.assignment : null;
+                                const savedNames = getRegistryRowSavedNames(platform, row);
+                                const nameConflict = rowMatch?.reason === 'registry_name_conflict_or_stale' ||
+                                  rowMatch?.reason === 'registry_identity_changed' || savedNames.length > 1;
+                                const saveEvidence = rowEvidence;
+                                const key = [platform, productId, row.modelId || '', row.variantName || ''].join(':');
+                                const draft = Object.prototype.hasOwnProperty.call(registryNameDrafts, key)
+                                  ? registryNameDrafts[key] : assignment?.shortName || '';
+                                const isDirty = Object.prototype.hasOwnProperty.call(registryNameDrafts, key) && draft !== (assignment?.shortName || '');
+                                const sellerSkuNeedsCatalog = Boolean(sku && rowEvidence.identityType === 'catalog_row');
+                                const canSave = Boolean(productId && draft.trim() && !registryAssignmentsBusy);
+                                return <tr key={platform + '-' + (row.modelId || row.productId || row.itemId) + '-' + ((registryNamePage - 1) * registryNamePageSize + index)}>
+                                  <td>
+                                    <div className="font-mono text-[12px] font-bold text-[#25234a]">{sku || 'ไม่มี Seller SKU'}</div>
+                                    <div className="text-[12px] text-[#5d5a7a] mt-0.5">{row.productName || row.title || '-'}{row.variantName ? ' • ' + row.variantName : ''}</div>
+                                    <div className="font-mono text-[10px] text-[#7c7899] mt-0.5">ID: {productId}{row.modelId ? ' · Model: ' + row.modelId : ''}</div>
+                                  </td>
+                                  <td>
+                                    {nameConflict ? <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#ffe0e4] text-[#cc3c4d] text-[11px] font-bold">{`ชื่อขัดกัน: ${savedNames.join(' / ')} • ตรวจและยืนยันชื่อที่จะใช้`}</span>
+                                      : assignment ? <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#d7f5e6] text-[#157a50] text-[11px] font-bold"><span className="pm-status-dot bg-[#22a06b]"></span>มีชื่อสำหรับจับคู่</span>
+                                      : <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#ffefc7] text-[#8a5300] text-[11px] font-bold"><span className="pm-status-dot bg-[#d98a00]"></span>{row.sourceRowType === 'product_only' ? 'ไม่มีแถว SKU • ตั้งชื่อด้วย Product ID' : !sku ? 'ไม่มี SKU • ใช้ Product/Model' : sellerSkuNeedsCatalog ? 'SKU ซ้ำ • ใช้ Product/Model' : 'รอตั้งชื่อ'}</span>}
+                                  </td>
+                                  <td><input aria-label={`ชื่อภายใน ${productId} ${row.modelId || row.variantName || ''}`} className="pm-input !py-2 min-w-[220px]"
+                                    value={draft} maxLength={150} disabled={!productId || registryAssignmentsBusy}
+                                    placeholder="ชื่อสินค้าในคลัง PPG" onChange={event => setRegistryNameDrafts(prev =>
+                                      ({ ...prev, [key]: event.target.value }))} /></td>
+                                  <td className="text-right"><button type="button" className={`pm-secondary-btn !min-h-[34px] !px-4 !text-[12px] ${isDirty ? 'is-dirty' : ''}`} disabled={!canSave}
+                                    onClick={() => handleSaveRegistryRowName(platform, row, saveEvidence, draft)
+                                      .catch(error => showToast('บันทึกไม่ได้: ' + error.message, 'error'))}>
+                                    บันทึก
+                                  </button></td>
+                                </tr>;
+                              })}
+                            </tbody>
+                          </table>
+                          <div className="pm-pagination">
+                            <p className="text-[12px] font-semibold text-[#5d5a7a]">แสดง {(registryNamePage - 1) * registryNamePageSize + (filteredRegistryNameRows.length ? 1 : 0)}–{Math.min(registryNamePage * registryNamePageSize, filteredRegistryNameRows.length)} จาก {filteredRegistryNameRows.length} แถว</p>
+                            <div className="flex items-center gap-2">
+                              <button type="button" className="pm-page-btn" disabled={registryNamePage <= 1} onClick={() => setRegistryNamePage(page => Math.max(1, page - 1))}>‹</button>
+                              <span className="text-xs font-bold text-[#25234a]">หน้า {registryNamePage}/{registryNamePageCount}</span>
+                              <button type="button" className="pm-page-btn" disabled={registryNamePage >= registryNamePageCount} onClick={() => setRegistryNamePage(page => Math.min(registryNamePageCount, page + 1))}>›</button>
+                            </div>
+                          </div>
+                        </div>
+                      ) : <PMEmptyState icon="box" title={`ยังไม่มีทะเบียน ${marketplaceRegistryPlatformFilter === 'TIKTOK' ? 'TikTok' : 'Shopee'}`} body="กดปุ่ม ••• ด้านบนเพื่อนำเข้าไฟล์ Registry JSON"/>}
+                    </div>
 
-                    <details data-pm-registry-raw-details className="pm-card p-4 mb-4">
-                      <summary className="cursor-pointer font-black text-sm text-slate-700">ดูข้อมูลทะเบียนต้นทาง (อ่านอย่างเดียว)</summary>
+                    <details data-pm-registry-raw-details className="pm-card p-4 mb-3">
+                      <summary className="cursor-pointer font-bold text-[13px] text-[#5d5a7a]">ดูข้อมูลทะเบียนต้นทาง (อ่านอย่างเดียว){!cloudMode && (marketplaceRegistry?.localProducts || []).length > 0 ? ` · สินค้า Local ${marketplaceRegistry.localProducts.length}` : ''}</summary>
+                      {!cloudMode && (marketplaceRegistry?.localProducts || []).length > 0 && <div className="mt-3 p-3 rounded-2xl bg-white/60 border border-white text-xs text-[#5d5a7a]">
+                        <div className="font-bold text-[#25234a] mb-1">สินค้าที่สร้างใน Local ({marketplaceRegistry.localProducts.length})</div>
+                        <div className="max-h-40 overflow-y-auto space-y-1">{marketplaceRegistry.localProducts.map(product => <div key={product.id} className="border-t border-white/80 pt-1"><span className="font-semibold text-[#25234a]">{product.productText}</span> · {product.shortName} ({product.platform})</div>)}</div>
+                      </div>}
                       <div className="flex flex-wrap items-center justify-between gap-2 mt-3 mb-2">
                         <div className="flex gap-2">
-                          <button onClick={()=>setMarketplaceRegistryDisplayMode('products')} className={`pm-chip ${marketplaceRegistryDisplayMode==='products'?'pm-chip-active':''}`}>สินค้า</button>
-                          <button onClick={()=>setMarketplaceRegistryDisplayMode('skuRows')} className={`pm-chip ${marketplaceRegistryDisplayMode==='skuRows'?'pm-chip-active':''}`}>SKU / ตัวเลือก</button>
+                          <button onClick={()=>setMarketplaceRegistryDisplayMode('products')} className={`pm-chip !min-h-[34px] ${marketplaceRegistryDisplayMode==='products'?'pm-chip-active':''}`}>สินค้า</button>
+                          <button onClick={()=>setMarketplaceRegistryDisplayMode('skuRows')} className={`pm-chip !min-h-[34px] ${marketplaceRegistryDisplayMode==='skuRows'?'pm-chip-active':''}`}>SKU / ตัวเลือก</button>
                         </div>
-                        <select aria-label="จำนวนแถวข้อมูลต้นทางต่อหน้า" value={marketplaceRegistryPageSize} onChange={event=>{setMarketplaceRegistryPageSize(Number(event.target.value));setMarketplaceRegistryPage(1);}} className="pm-select !py-2">
+                        <select aria-label="จำนวนแถวข้อมูลต้นทางต่อหน้า" value={marketplaceRegistryPageSize} onChange={event=>{setMarketplaceRegistryPageSize(Number(event.target.value));setMarketplaceRegistryPage(1);}} className="pm-select !py-1.5">
                           <option value="20">20/หน้า</option><option value="50">50/หน้า</option><option value="100">100/หน้า</option>
                         </select>
                       </div>
-                    {!selectedMarketplaceRegistry ? <PMEmptyState icon="box" title={`ยังไม่มีทะเบียน ${marketplaceRegistryPlatformFilter === 'TIKTOK' ? 'TikTok' : 'Shopee'}`} body="นำเข้าไฟล์ Registry JSON ของแพลตฟอร์มนี้เพื่อดูแคตตาล็อกสินค้าและ SKU"/> : <div className="pm-card overflow-x-auto"><table className="pm-table min-w-[860px]"><thead><tr><th>{marketplaceRegistryDisplayMode==='products'?'Product / Item ID':'Product / Model ID'}</th><th>ชื่อสินค้า / ตัวเลือก</th><th>Seller SKU</th><th>Parent SKU</th><th>สถานะ</th></tr></thead><tbody>{visibleMarketplaceRegistryRows.map((row,index)=>{const productName=row.productName||row.title||'-';const productId=row.productId||row.itemId||'-';const skuRow=row.__recordType==='skuRow';const productHasVariantSku=Array.isArray(row.variants)&&row.variants.some(variant=>variant.sellerSku&&variant.sellerSku.trim());const sellerSku=skuRow?(row.sellerSku&&row.sellerSku.trim()?row.sellerSku:'ไม่แสดง'):marketplaceRegistryPlatformFilter==='SHOPEE'?(productHasVariantSku?'อยู่ในตัวเลือก':'ดูตัวเลือก'):(row.sellerSku&&row.sellerSku.trim()?row.sellerSku:productHasVariantSku?'อยู่ในตัวเลือก':'ไม่แสดง');const missingSku=sellerSku==='ไม่แสดง';return <tr key={`${marketplaceRegistryPlatformFilter}-${skuRow?'sku':'product'}-${row.modelId||row.variantOrdinal||productId}-${(marketplaceRegistryPage-1)*marketplaceRegistryPageSize+index}`}><td><div className="font-mono text-xs font-bold text-slate-700 break-all">{skuRow?(row.modelId||productId):productId}</div><div className="text-[11px] text-slate-400">{skuRow?`Product: ${productId}`:row.status||'-'}</div></td><td><div className="text-xs font-bold text-slate-800">{productName}</div>{skuRow&&row.variantName&&<div className="text-[11px] text-slate-500 mt-1">{row.variantName}</div>}{!skuRow&&<div className="text-[11px] text-slate-500 mt-1">{Array.isArray(row.variants)?row.variants.length:0} ตัวเลือก</div>}</td><td><span className={`text-xs font-black ${missingSku?'text-amber-700':marketplaceRegistryDisplayMode==='products'?'text-blue-700':'text-slate-800'}`}>{sellerSku}</span></td><td className="text-xs font-semibold text-slate-600">{row.parentSku||'-'}</td><td><span className={`text-[11px] font-black px-2 py-1 rounded-full ${missingSku?'bg-amber-50 text-amber-700':marketplaceRegistryDisplayMode==='products'?'bg-blue-50 text-blue-700':'bg-emerald-50 text-emerald-700'}`}>{missingSku?'ไม่มี Seller SKU':skuRow?'มี Seller SKU':'ดู SKU/ตัวเลือก'}</span></td></tr>;})}{visibleMarketplaceRegistryRows.length===0&&<tr><td colSpan="5" className="text-center text-xs font-semibold text-slate-400 py-8">ไม่พบรายการที่ตรงกับคำค้นหา</td></tr>}</tbody></table><div className="pm-pagination p-4"><div className="text-xs font-bold text-slate-500">แสดง {visibleMarketplaceRegistryRows.length} จาก {filteredMarketplaceRegistryRows.length} รายการ • หน้า {marketplaceRegistryPage}/{marketplaceRegistryPageCount}</div><div className="flex gap-2"><button disabled={marketplaceRegistryPage<=1} onClick={()=>setMarketplaceRegistryPage(page=>Math.max(1,page-1))} className="pm-page-btn">‹</button><button disabled={marketplaceRegistryPage>=marketplaceRegistryPageCount} onClick={()=>setMarketplaceRegistryPage(page=>Math.min(marketplaceRegistryPageCount,page+1))} className="pm-page-btn">›</button></div></div></div>}
-
+                      {!selectedMarketplaceRegistry ? <PMEmptyState icon="box" title={`ยังไม่มีทะเบียน ${marketplaceRegistryPlatformFilter === 'TIKTOK' ? 'TikTok' : 'Shopee'}`} body="นำเข้าไฟล์ Registry JSON ของแพลตฟอร์มนี้เพื่อดูแคตตาล็อกสินค้าและ SKU"/> : <div className="pm-card overflow-x-auto"><table className="pm-table min-w-[860px]"><thead><tr><th>{marketplaceRegistryDisplayMode==='products'?'Product / Item ID':'Product / Model ID'}</th><th>ชื่อสินค้า / ตัวเลือก</th><th>Seller SKU</th><th>Parent SKU</th><th>สถานะ</th></tr></thead><tbody>{visibleMarketplaceRegistryRows.map((row,index)=>{const productName=row.productName||row.title||'-';const productId=row.productId||row.itemId||'-';const skuRow=row.__recordType==='skuRow';const productHasVariantSku=Array.isArray(row.variants)&&row.variants.some(variant=>variant.sellerSku&&variant.sellerSku.trim());const sellerSku=skuRow?(row.sellerSku&&row.sellerSku.trim()?row.sellerSku:'ไม่แสดง'):marketplaceRegistryPlatformFilter==='SHOPEE'?(productHasVariantSku?'อยู่ในตัวเลือก':'ดูตัวเลือก'):(row.sellerSku&&row.sellerSku.trim()?row.sellerSku:productHasVariantSku?'อยู่ในตัวเลือก':'ไม่แสดง');const missingSku=sellerSku==='ไม่แสดง';return <tr key={`${marketplaceRegistryPlatformFilter}-${skuRow?'sku':'product'}-${row.modelId||row.variantOrdinal||productId}-${(marketplaceRegistryPage-1)*marketplaceRegistryPageSize+index}`}><td><div className="font-mono text-xs font-bold text-slate-700 break-all">{skuRow?(row.modelId||productId):productId}</div><div className="text-[11px] text-slate-400">{skuRow?`Product: ${productId}`:row.status||'-'}</div></td><td><div className="text-xs font-bold text-slate-800">{productName}</div>{skuRow&&row.variantName&&<div className="text-[11px] text-slate-500 mt-1">{row.variantName}</div>}{!skuRow&&<div className="text-[11px] text-slate-500 mt-1">{Array.isArray(row.variants)?row.variants.length:0} ตัวเลือก</div>}</td><td><span className={`text-xs font-black ${missingSku?'text-amber-700':marketplaceRegistryDisplayMode==='products'?'text-blue-700':'text-slate-800'}`}>{sellerSku}</span></td><td className="text-xs font-semibold text-slate-600">{row.parentSku||'-'}</td><td><span className={`text-[11px] font-black px-2 py-1 rounded-full ${missingSku?'bg-amber-50 text-amber-700':marketplaceRegistryDisplayMode==='products'?'bg-blue-50 text-blue-700':'bg-emerald-50 text-emerald-700'}`}>{missingSku?'ไม่มี Seller SKU':skuRow?'มี Seller SKU':'ดู SKU/ตัวเลือก'}</span></td></tr>;})}{visibleMarketplaceRegistryRows.length===0&&<tr><td colSpan="5" className="text-center text-xs font-semibold text-slate-400 py-8">ไม่พบรายการที่ตรงกับคำค้นหา</td></tr>}</tbody></table><div className="pm-pagination p-4"><div className="text-xs font-bold text-slate-500">แสดง {visibleMarketplaceRegistryRows.length} จาก {filteredMarketplaceRegistryRows.length} รายการ • หน้า {marketplaceRegistryPage}/{marketplaceRegistryPageCount}</div><div className="flex gap-2"><button disabled={marketplaceRegistryPage<=1} onClick={()=>setMarketplaceRegistryPage(page=>Math.max(1,page-1))} className="pm-page-btn">‹</button><button disabled={marketplaceRegistryPage>=marketplaceRegistryPageCount} onClick={()=>setMarketplaceRegistryPage(page=>Math.min(marketplaceRegistryPageCount,page+1))} className="pm-page-btn">›</button></div></div></div>}
                     </details>
-
-                    <div className="mt-4 text-xs font-semibold text-slate-500">{cloudMode ? 'ทะเบียน TikTok/Shopee และชื่อภายในที่ยืนยันแล้วเป็นข้อมูลกลางบน Cloud • ถ้า Seller SKU ว่างหรือซ้ำ ระบบใช้ Product ID + Model ID/ตัวเลือกเป็นตัวตนของแถวแทน • ไม่ใช้ Keyword Matcher เดิม' : 'ทะเบียนและชื่อภายในที่ยืนยันแล้วเก็บใน Browser เครื่องนี้และรวมในไฟล์ส่งออกชื่อสินค้า • ถ้า Seller SKU ว่างหรือซ้ำ ระบบใช้ Product ID + Model ID/ตัวเลือกเป็นตัวตนของแถวแทน'}</div>
                   </section>
                 )}
 
                 {activeView === 'safety' && (
                   <section data-pm-view="safety" data-pm-layout-v4 className="pm-page">
-                    <div className="pm-page-head"><div><div className="pm-eyebrow">{cloudMode ? 'Cloud Safety' : 'Local Safety'}</div><h2 className="pm-page-title">{isDesktop ? 'สำรองข้อมูล & ความปลอดภัย' : 'เครื่องมือ / ความปลอดภัย'}</h2><p className="pm-page-subtitle">{cloudMode ? 'Batch, Orders และ Archive เก็บใน Cloud; Duplicate history และ Source filenames อยู่ใน Browser นี้' : (isDesktop ? 'สำรอง Workspace, ตรวจพื้นที่ และสร้าง Diagnostics ในเครื่องนี้' : 'ตรวจพื้นที่และสร้าง Diagnostics ใน Browser นี้')}</p></div><div className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-black ${cloudMode ? 'bg-blue-50 border-blue-200 text-blue-700' : 'bg-emerald-50 border-emerald-200 text-emerald-700'}`}><PMIcon name="shield"/> {cloudMode ? 'Cloud + Browser sidecars' : 'Local-only'}</div></div>
+                    <div className="pm-open-head">
+                      <div>
+                        <h2 className="pm-page-title">{isDesktop ? 'สำรองข้อมูล & เครื่องมือ' : 'เครื่องมือ'}</h2>
+                        <p className="pm-page-subtitle">{cloudMode ? 'Batch, Orders และ Archive เก็บใน Cloud; Duplicate history และ Source filenames อยู่ใน Browser นี้' : 'จัดการชื่อสินค้าข้ามเครื่อง และตรวจสอบพื้นที่จัดเก็บ'}</p>
+                      </div>
+                      <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-bold ${cloudMode ? 'bg-[#d9ecff] text-[#3b82c4]' : 'bg-[#f1f0fa] text-[#5d5a7a]'}`}><PMIcon name="shield" className="w-4 h-4"/> {cloudMode ? 'Cloud' : 'Local-only'}</span>
+                    </div>
 
-                    <div className={`grid gap-4 ${isDesktop ? 'xl:grid-cols-2' : ''}`}>
-                      {isDesktop && <div className="pm-card p-5">
-                        <div className="flex items-start gap-3"><div className="pm-feature-icon"><PMIcon name="database"/></div><div className="flex-1"><div className="pm-section-kicker">Workspace Backup</div><h3 className="text-base font-black text-slate-900">ความปลอดภัย Workspace</h3><p className="text-xs font-semibold text-slate-400 mt-1 leading-5">{cloudMode ? 'ส่งออก Batch/Orders จาก Cloud พร้อมข้อมูล sidecar ที่อยู่ใน Browser นี้เป็น JSON' : 'สำรองคลังคำศัพท์, Settings และ Batch เป็น JSON ในเครื่อง ก่อนย้ายเครื่องหรือล้าง Browser'}</p></div></div>
-                        <div className="flex flex-wrap gap-2 mt-5"><button data-pm-action="workspace-backup" onClick={handleWorkspaceBackup} disabled={workspaceBusy||!batchStorageReady} className="pm-primary-btn"><PMIcon name="download"/> สำรอง Workspace</button>{!cloudMode ? <label className={`pm-secondary-btn cursor-pointer ${workspaceBusy||!batchStorageReady?'opacity-50 pointer-events-none':''}`}><PMIcon name="upload"/> กู้คืน Workspace<input type="file" accept=".json,application/json" disabled={workspaceBusy||!batchStorageReady} className="hidden" onChange={handleWorkspaceRestoreFile}/></label> : <div data-pm-cloud-restore-unavailable className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">Cloud Replace Workspace ยังไม่รองรับ — ไฟล์ส่งออกจากหน้านี้กู้คืน Cloud ไม่ได้</div>}</div>
-                        <label className="flex items-center gap-2 mt-3 cursor-pointer select-none text-xs font-bold text-slate-700"><input type="checkbox" checked={backupExcludeImages} onChange={e => setBackupExcludeImages(e.target.checked)} className="rounded border-slate-300 text-blue-600 focus:ring-blue-500" /><span>ไม่รวมรูปใบปะหน้า (ลดขนาดไฟล์/ซ่อนข้อมูลลูกค้า)</span></label>
-                        <div className="mt-4 rounded-xl bg-amber-50 border border-amber-200 px-3 py-3 text-[11px] font-semibold leading-5 text-amber-800">Backup อาจมีข้อมูลที่อ่านจากใบออเดอร์ ควรเก็บเป็นข้อมูลภายในร้านและไม่อัปโหลดไฟล์จริงขึ้น Public GitHub</div>
+                    <div className="pm-tools-grid mb-4">
+                      {!cloudMode && nameTransferPanel}
 
+                      <div className="pm-card p-6 flex flex-col justify-between gap-4">
+                        <div className="flex items-start gap-3.5">
+                          <div className="pm-feature-icon !w-11 !h-11 !rounded-2xl !bg-[#d9ecff] !text-[#3b82c4] !border-0"><PMIcon name="storage"/></div>
+                          <div className="flex-1 min-w-0">
+                            <h3 className="text-[16px] font-extrabold text-[#25234a]">พื้นที่จัดเก็บและ Storage Health</h3>
+                            <p className="text-[13px] font-medium text-[#5d5a7a] mt-1">ตรวจพื้นที่เบราว์เซอร์และล้างภาพ Reprint ของงานที่เก็บเข้าคลัง</p>
+                          </div>
+                        </div>
+                        <div className="p-4 rounded-2xl bg-white/60 border border-white/90">{storageHealth.supported===true?<><div className="flex items-end justify-between gap-3"><div><div className="text-[11px] font-bold text-[#7c7899]">ใช้ไป</div><div className="text-2xl font-extrabold text-[#25234a]">{storageHealthApi?storageHealthApi.formatBytes(storageHealth.usage):'-'}</div></div><div className="text-xs font-bold text-[#5d5a7a]">{storageHealth.percent==null?'-':storageHealth.percent}% / {storageHealthApi?storageHealthApi.formatBytes(storageHealth.quota):'-'}</div></div><div className="pm-bar mt-3"><div className={`pm-bar-fill ${Number(storageHealth.percent)>80?'!bg-[#cc3c4d]':Number(storageHealth.percent)>60?'!bg-[#d98a00]':''}`} style={{width:`${Math.min(100,Number(storageHealth.percent)||0)}%`}}></div></div></>:storageHealth.supported===false?<div className="text-xs font-semibold text-[#5d5a7a]">Browser นี้ไม่รายงาน Storage quota แต่ PackMaster ยังใช้งาน Local ได้</div>:<div className="text-xs font-semibold text-[#7c7899]">กำลังอ่านพื้นที่...</div>}</div>
+                        <div className="flex flex-wrap gap-2"><button onClick={refreshStorageHealth} disabled={storageHealthBusy} className="pm-secondary-btn"><PMIcon name="refresh" className="w-4 h-4"/> รีเฟรชพื้นที่</button>{selectedArchivedBatchIds.length>0?<button onClick={handleCleanupReprintImages} disabled={storageHealthBusy} className="pm-warning-btn">ล้างรูป Reprint ({selectedArchivedBatchIds.length})</button>:<button onClick={()=>{setBatchViewFilter('ARCHIVED');navigateView('batches');}} className="pm-ghost-btn">เลือก Archived Batch ก่อน</button>}</div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-4">
+                      {isDesktop && <div className="pm-card p-6">
+                        <div className="flex items-start gap-3.5"><div className="pm-feature-icon !w-11 !h-11 !rounded-2xl !bg-[#e6e0ff] !text-[#5b4bd6] !border-0"><PMIcon name="database"/></div><div className="flex-1"><h3 className="text-[16px] font-extrabold text-[#25234a]">ความปลอดภัย Workspace</h3><p className="text-[13px] font-medium text-[#5d5a7a] mt-1">{cloudMode ? 'ส่งออก Batch/Orders จาก Cloud พร้อมข้อมูล sidecar ที่อยู่ใน Browser นี้เป็น JSON' : 'สำรองคลังคำศัพท์, Settings และ Batch เป็น JSON ในเครื่อง ก่อนย้ายเครื่องหรือล้าง Browser'}</p></div></div>
+                        <div className="flex flex-wrap gap-2 mt-5"><button data-pm-action="workspace-backup" onClick={handleWorkspaceBackup} disabled={workspaceBusy||!batchStorageReady} className="pm-secondary-btn"><PMIcon name="download"/> สำรอง Workspace</button>{!cloudMode ? <label className={`pm-secondary-btn cursor-pointer ${workspaceBusy||!batchStorageReady?'opacity-50 pointer-events-none':''}`}><PMIcon name="upload"/> กู้คืน Workspace<input type="file" accept=".json,application/json" disabled={workspaceBusy||!batchStorageReady} className="hidden" onChange={handleWorkspaceRestoreFile}/></label> : <div data-pm-cloud-restore-unavailable className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">Cloud Replace Workspace ยังไม่รองรับ — ไฟล์ส่งออกจากหน้านี้กู้คืน Cloud ไม่ได้</div>}</div>
+                        <label className="flex items-center gap-2 mt-3 cursor-pointer select-none text-xs font-semibold text-[#5d5a7a]"><input type="checkbox" checked={backupExcludeImages} onChange={e => setBackupExcludeImages(e.target.checked)} className="rounded border-slate-300 text-blue-600 focus:ring-blue-500" /><span>ไม่รวมรูปใบปะหน้า (ลดขนาดไฟล์/ซ่อนข้อมูลลูกค้า)</span></label>
                         {restorePreview&&<div className="mt-4 rounded-xl border-2 border-blue-200 bg-blue-50/50 p-4"><div className="text-[10px] font-black text-blue-600">{restoreSkuConflicts.length > 0 ? 'พบ SKU conflict ใน Backup — ต้องตัดสินใจก่อนกู้คืน' : 'ตรวจไฟล์ผ่านแล้ว'} • {restoreFileName||'Backup JSON'}</div><div data-pm-desktop-restore-store-scope className="mt-2 text-xs font-bold text-slate-700">Store ต้นทาง: {restorePreview.sourceStore?.label || 'ไม่ทราบ (Web/Backup รุ่นเก่า)'}{restorePreview.sourceStore?.id ? ` (${restorePreview.sourceStore.id})` : ''} • Store ปัจจุบัน: {restorePreview.targetStore?.label || 'Web/ไม่ระบุ'}{restorePreview.targetStore?.id ? ` (${restorePreview.targetStore.id})` : ''}</div>{restorePreview.impact&&<div data-pm-restore-impact className="mt-2 text-xs font-bold text-slate-700">วันที่ Backup: {restorePreview.impact.createdAtLabel} • ชื่อที่ผูกใน Backup: {restorePreview.impact.backupBindingCount} • ชื่อที่ผูกปัจจุบันที่จะถูกแทนที่: {restorePreview.impact.currentBindingCountLabel}{restorePreview.impact.warnings.map(text => <div key={text} className="mt-1 text-[11px] font-black text-red-600">{text}</div>)}</div>}{restorePreview.marketplaceSummary&&<div className="mt-2 text-xs font-bold text-blue-800">Marketplace Registry: TikTok {restorePreview.marketplaceSummary.TIKTOK.productCount} สินค้า • Shopee {restorePreview.marketplaceSummary.SHOPEE.productCount} สินค้า</div>}{restoreSkuConflicts.length > 0 && (
                           <div data-pm-restore-sku-conflicts className="mt-3 rounded-xl border-2 border-amber-300 bg-amber-50 p-3">
                             <div className="flex flex-wrap items-start justify-between gap-2">
@@ -5251,15 +5319,9 @@
                         )}<div className="grid grid-cols-3 gap-2 mt-3"><div className="pm-mini-stat"><span>SKU Rules</span><strong>{effectiveRestoreSkuCount}</strong>{restoreSkuConflicts.length > 0 && restoreConflictResolution?.ok && <div className="text-[10px] font-bold text-amber-700">ข้าม {restoreConflictResolution.excludedRules.length}</div>}</div><div className="pm-mini-stat"><span>Batches</span><strong>{restorePreview.summary.batches}</strong></div><div className="pm-mini-stat"><span>Orders</span><strong>{restorePreview.summary.orders}</strong></div></div><div className="flex flex-wrap items-center justify-between gap-2 mt-4 pt-3 border-t border-blue-200"><span className="text-[10px] font-bold text-red-600">{unresolvedRestoreConflictCount > 0 ? `กรุณาตัดสินใจ SKU conflict อีก ${unresolvedRestoreConflictCount} กลุ่มก่อนกด Replace Workspace` : 'Replace Workspace จะแทนข้อมูล Local ปัจจุบัน'}</span><div className="flex gap-2"><button onClick={resetRestorePreview} className="pm-ghost-btn">ยกเลิก</button><button onClick={handleConfirmWorkspaceRestore} disabled={workspaceBusy || unresolvedRestoreConflictCount > 0} className="pm-danger-btn disabled:opacity-50 disabled:cursor-not-allowed">Replace Workspace</button></div></div></div>}
                       </div>}
 
-                      <div className="pm-card p-5">
-                        <div className="flex items-start gap-3"><div className="pm-feature-icon"><PMIcon name="storage"/></div><div className="flex-1"><div className="pm-section-kicker">Browser Storage</div><h3 className="text-base font-black text-slate-900">Storage Health</h3><p className="text-xs font-semibold text-slate-400 mt-1">ตรวจการใช้พื้นที่แบบ Local และล้างเฉพาะภาพ Reprint ของ Archived Batch ที่เลือก</p></div></div>
-                        <div className="mt-5 p-4 rounded-xl bg-slate-50 border border-slate-200">{storageHealth.supported===true?<><div className="flex items-end justify-between gap-3"><div><div className="text-[10px] font-black text-slate-400 uppercase">Used</div><div className="text-2xl font-black text-slate-900">{storageHealthApi?storageHealthApi.formatBytes(storageHealth.usage):'-'}</div></div><div className="text-xs font-black text-slate-500">{storageHealth.percent==null?'-':storageHealth.percent}% / {storageHealthApi?storageHealthApi.formatBytes(storageHealth.quota):'-'}</div></div><div className="h-2 bg-white rounded-full overflow-hidden mt-3"><div className={`h-full ${Number(storageHealth.percent)>80?'bg-red-500':Number(storageHealth.percent)>60?'bg-amber-400':'bg-blue-500'}`} style={{width:`${Math.min(100,Number(storageHealth.percent)||0)}%`}}></div></div></>:storageHealth.supported===false?<div className="text-xs font-bold text-slate-500">Browser นี้ไม่รายงาน Storage quota แต่ PackMaster ยังใช้งาน Local ได้</div>:<div className="text-xs font-bold text-slate-400">กำลังอ่านพื้นที่...</div>}</div>
-                        <div className="flex flex-wrap gap-2 mt-4"><button onClick={refreshStorageHealth} disabled={storageHealthBusy} className="pm-secondary-btn"><PMIcon name="refresh"/> รีเฟรชพื้นที่</button>{selectedArchivedBatchIds.length>0?<button onClick={handleCleanupReprintImages} disabled={storageHealthBusy} className="pm-warning-btn">ล้างรูป Reprint ({selectedArchivedBatchIds.length})</button>:<button onClick={()=>{setBatchViewFilter('ARCHIVED');navigateView('batches');}} className="pm-ghost-btn">เลือก Archived Batch ก่อน Cleanup</button>}</div>
-                      </div>
-
-                      <div className={`pm-card p-5 ${isDesktop ? 'xl:col-span-2' : ''}`}>
-                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4"><div className="flex items-start gap-3"><div className="pm-feature-icon"><PMIcon name="activity"/></div><div><div className="pm-section-kicker">Pilot Diagnostics</div><h3 className="text-base font-black text-slate-900">Diagnostics แบบไม่รวมข้อมูลลูกค้า</h3><p className="text-xs font-semibold text-slate-400 mt-1">Export เฉพาะข้อมูล aggregate / capabilities สำหรับตรวจ Pilot และ Browser health</p></div></div><div className="flex gap-2"><button onClick={()=>handleDownloadDiagnostics('json')} className="pm-secondary-btn"><PMIcon name="download"/> JSON</button><button onClick={()=>handleDownloadDiagnostics('csv')} className="pm-secondary-btn"><PMIcon name="download"/> CSV</button></div></div>
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-5"><div className="pm-mini-stat"><span>Version</span><strong className="!text-sm">{PILOT_VERSION}</strong></div><div className="pm-mini-stat"><span>IndexedDB</span><strong className="!text-sm">{window.indexedDB?'พร้อม':'ไม่พร้อม'}</strong></div><div className="pm-mini-stat"><span>WebCrypto</span><strong className="!text-sm">{window.crypto&&window.crypto.subtle?'พร้อม':'ไม่พร้อม'}</strong></div><div className="pm-mini-stat"><span>Archived</span><strong>{archivedBatchCount}</strong></div></div>
+                      <div className="pm-card p-6">
+                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4"><div className="flex items-start gap-3.5"><div className="pm-feature-icon !w-11 !h-11 !rounded-2xl !bg-[#e6e0ff] !text-[#5b4bd6] !border-0"><PMIcon name="activity"/></div><div><h3 className="text-[16px] font-extrabold text-[#25234a]">Diagnostics แบบไม่รวมข้อมูลลูกค้า</h3><p className="text-[13px] font-medium text-[#5d5a7a] mt-1">Export เฉพาะข้อมูล aggregate / capabilities สำหรับตรวจสุขภาพเบราว์เซอร์</p></div></div><div className="flex gap-2"><button onClick={()=>handleDownloadDiagnostics('json')} className="pm-secondary-btn !min-h-[36px]"><PMIcon name="download" className="w-4 h-4"/> JSON</button><button onClick={()=>handleDownloadDiagnostics('csv')} className="pm-secondary-btn !min-h-[36px]"><PMIcon name="download" className="w-4 h-4"/> CSV</button></div></div>
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-5"><div className="pm-mini-stat !bg-white/60 !border-white"><span>Version</span><strong className="!text-sm">{PILOT_VERSION}</strong></div><div className="pm-mini-stat !bg-white/60 !border-white"><span>IndexedDB</span><strong className="!text-sm">{window.indexedDB?'พร้อม':'ไม่พร้อม'}</strong></div><div className="pm-mini-stat !bg-white/60 !border-white"><span>WebCrypto</span><strong className="!text-sm">{window.crypto&&window.crypto.subtle?'พร้อม':'ไม่พร้อม'}</strong></div><div className="pm-mini-stat !bg-white/60 !border-white"><span>Archived</span><strong>{archivedBatchCount}</strong></div></div>
                       </div>
                     </div>
                   </section>

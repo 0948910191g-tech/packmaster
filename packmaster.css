@@ -224,7 +224,12 @@ body { font-family: 'Noto Sans Thai', sans-serif; }
 .pm-view-toggle:focus-visible,
 .pm-sidebar-toggle:focus-visible,
 .pm-mobile-menu:focus-visible,
-.pm-summary-btn:focus-visible {
+.pm-summary-btn:focus-visible,
+.pm-sidebar-brand-btn:focus-visible,
+.pm-tab-btn:focus-visible,
+.pm-crumb-btn:focus-visible,
+.pm-menu-details > summary:focus-visible,
+.pm-menu-pop > button:focus-visible {
   outline: 2px solid #f5b301;
   outline-offset: 2px;
   box-shadow: 0 0 0 4px rgba(245, 179, 1, 0.25);
@@ -349,11 +354,12 @@ body { background: linear-gradient(160deg, #eef0ff 0%, #f6eefc 45%, #fdeef4 100%
 .pm-metric { padding: 18px 20px; gap: 0; }
 .pm-metric-value { font-size: 34px; margin-top: 12px; }
 .pm-metric-label { font-size: 13px; font-weight: 600; }
-@media (min-width: 901px) { .pm-page, .pm-page-wide { max-width: none; margin: 0; } .pm-command-header { justify-content: space-between; } }
+@media (min-width: 901px) { .pm-page, .pm-page-wide { max-width: 1240px; margin: 0 auto; width: 100%; } .pm-command-header { justify-content: space-between; } }
 @media (max-width: 900px) { .pm-hero { padding: 18px; } .pm-orb { width: 72px; height: 72px; } .pm-hero-lead { gap: 14px; } }
 .pm-logo-mark { background: linear-gradient(145deg, #8b7bff, #6aa9ff); border-color: transparent; box-shadow: 0 6px 14px rgba(120,100,240,.32); }
 @media (max-width: 767px) { [data-pm-stepper] { border-radius: 28px; } [data-pm-stepper] button { padding: 6px 10px; } }
 
+@media (min-width: 901px) {
   .pm-command-header { display: none !important; }
   .pm-shell { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 1fr; gap: 18px; padding: 18px; box-sizing: border-box; min-height: 100vh; max-width: 1520px; margin: 0 auto; }
   .pm-app-frame { display: contents; }
@@ -465,4 +471,31 @@ h1, h2, h3, h4, .pm-page-title { font-family: 'Noto Sans Thai', system-ui, sans-
 .pm-bar-fill { height: 8px; }
 .pm-bar-done { background: linear-gradient(90deg, #22a06b, #5bc29a); }
 .pm-review-header-card { background: var(--pm-glass); border: 1px solid var(--pm-glass-edge); border-radius: 26px; box-shadow: var(--pm-glass-shadow); backdrop-filter: blur(18px); padding: 16px 22px; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-@media (max-width: 1080px) { .pm-batch-row { grid-template-columns: 1fr; gap: 14px; } }
+.pm-filter-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.pm-filter-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pm-status-dot { width: 6px; height: 6px; border-radius: 999px; flex: 0 0 auto; display: inline-block; }
+.pm-reg-summary-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 14px; align-items: center; margin-bottom: 14px; }
+.pm-reg-mini-card { padding: 16px 20px; display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.pm-reg-mini-title { font-size: 14px; font-weight: 800; color: var(--pm-ink); }
+.pm-reg-mini-meta { font-size: 12px; font-weight: 500; color: var(--pm-ink-soft); margin-top: 2px; }
+.pm-reg-mini-stat { text-align: right; flex: 0 0 auto; }
+.pm-reg-mini-stat strong { display: block; font-size: 24px; font-weight: 800; line-height: 1.05; color: var(--pm-ink); letter-spacing: -.02em; }
+.pm-reg-mini-stat span { display: block; font-size: 11px; font-weight: 700; color: #8a5300; margin-top: 2px; }
+.pm-tools-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+.pm-upload-hero { max-width: 720px; margin: 10px auto 0; }
+.pm-menu-pop > label { width: 100%; padding: 9px 12px; border: 0; border-radius: 12px; background: transparent; color: var(--pm-ink); font-size: 13px; font-weight: 600; text-align: left; display: flex; align-items: center; gap: 8px; cursor: pointer; margin: 0; }
+.pm-menu-pop > label:hover { background: rgba(236,232,255,.88); color: #4535b8; }
+.pm-menu-pop > a { width: 100%; padding: 9px 12px; border: 0; border-radius: 12px; background: transparent; color: var(--pm-ink); font-size: 13px; font-weight: 600; text-align: left; display: flex; align-items: center; gap: 8px; cursor: pointer; text-decoration: none; }
+.pm-menu-pop > a:hover { background: rgba(236,232,255,.88); color: #4535b8; }
+.pm-menu-sep { height: 1px; background: rgba(120,100,200,.14); margin: 4px 6px; }
+.pm-secondary-btn.is-dirty { background: rgba(236,232,255,.92); border-color: #5b4bd6; color: #4535b8; box-shadow: 0 4px 12px rgba(100,90,230,.16); }
+.pm-review-action-bar-quiet { padding: 12px 18px; border-radius: 22px; background: rgba(255,255,255,.64); border: 1px solid var(--pm-glass-edge); box-shadow: var(--pm-glass-shadow); backdrop-filter: blur(14px); }
+.pm-add-sku-details > summary { list-style: none; cursor: pointer; width: auto !important; height: 40px !important; padding: 0 20px !important; background: var(--pm-grad) !important; color: #fff !important; border: 0 !important; box-shadow: 0 10px 22px rgba(100,90,230,.32) !important; font-size: 13px !important; font-weight: 700 !important; }
+.pm-add-sku-details > summary:hover { background: linear-gradient(135deg, #5a45da, #3b78de) !important; color: #fff !important; }
+.pm-add-sku-details > summary::-webkit-details-marker { display: none; }
+.pm-table thead th { font-size: 11px; letter-spacing: .02em; text-transform: none; }
+.pm-table tbody td { vertical-align: middle; }
+.pm-nav-btn-active { color: #4535b8; background: rgba(255,255,255,.94); border-color: #fff; box-shadow: 0 4px 14px rgba(110,90,200,.12); }
+.pm-shell::before { background: radial-gradient(640px 640px at 8% 0%, rgba(185,168,255,.56), transparent 70%), radial-gradient(560px 560px at 100% 22%, rgba(159,210,255,.50), transparent 70%), radial-gradient(600px 600px at 45% 105%, rgba(255,184,220,.46), transparent 70%); }
+.pm-exception-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 16px; border-radius: 18px; background: rgba(255,248,230,.82); border: 1px solid #fff; box-shadow: 0 4px 14px rgba(138,83,0,.06); margin-bottom: 14px; }
+@media (max-width: 1080px) { .pm-batch-row { grid-template-columns: 1fr; gap: 14px; } .pm-reg-summary-grid { grid-template-columns: 1fr; } .pm-tools-grid { grid-template-columns: 1fr; } }
