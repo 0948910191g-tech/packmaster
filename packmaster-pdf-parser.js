@@ -233,6 +233,7 @@
       const productParts = rowEntries
         .filter(item => item.index !== (qtyItem && qtyItem.index) && item.x >= header.productX - 6 && item.x < header.qtyX - 8)
         .sort((a, b) => distance(a) - distance(b) || a.x - b.x || a.index - b.index);
+      const legacyRowText = productParts.map(item => item.text).join(' ').trim();
       const readColumn = parts => {
         const lines = [];
         for (const part of parts) {
@@ -261,6 +262,7 @@
       items.push({
         text: productText,
         qty,
+        ...(legacyRowText !== productText ? { legacyRowText } : {}),
         ...(titleText && variantText ? { catalogPair: [titleText, variantText] } : {})
       });
     });

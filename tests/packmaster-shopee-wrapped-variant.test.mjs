@@ -16,8 +16,10 @@ test('Shopee preserves distinct variants when both product titles wrap around th
   assert.equal(parsed.parserWarning, false);
   assert.deepEqual(parsed.items, [
     { text: 'SOULSI 60 แผ่น Micellar Cleansing Wipes … Peach (พีช)6กระปุก', qty: 1,
+      legacyRowText: 'SOULSI 60 แผ่น Micellar Peach (พีช)6กระปุก … Cleansing Wipes',
       catalogPair: ['SOULSI 60 แผ่น Micellar Cleansing Wipes …', 'Peach (พีช)6กระปุก'] },
     { text: 'SOULSI 60 แผ่น Micellar Cleansing Wipes … องุ่นเคียวโฮ 6กระปุก', qty: 1,
+      legacyRowText: '้ SOULSI 60 แผ่น Micellar องุ่นเคียวโฮ 6กระปุก … Cleansing Wipes',
       catalogPair: ['SOULSI 60 แผ่น Micellar Cleansing Wipes …', 'องุ่นเคียวโฮ 6กระปุก'] }
   ]);
 });

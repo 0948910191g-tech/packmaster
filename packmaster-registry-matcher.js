@@ -360,7 +360,60 @@
     return validateAssignments({ ...store, version: 2, entries: nextEntries });
   }
 
+  function contradictsLabel(item, shortName) {
+    const key = value => normalizeMatchKey(value).normalize('NFC').replace(/ํ้า|้ํา/g, '้ำ');
+    const source = key(item.catalogPair?.[1] || item.text);
+    const name = key(shortName);
+    const different = patterns => {
+      const left = patterns.filter(re => re.test(source));
+      const right = patterns.filter(re => re.test(name));
+      return left.length === 1 && right.length === 1 && left[0] !== right[0];
+    };
+    if (different([/ชมพู|เด้งชม/, /ม่วง/]) ||
+        different([/WHITEMUSK/, /ENGLISHPEAR|กลิ่นENGLISH/, /ออริจินอล/, /JASMINE|มะลิ/, /LAVENDER|ลาเวนเดอร์/]) ||
+        different([/ไม่มีน้ำหอม/, /(?<!ไม่)มีน้ำหอม/])) return true;
+    // If the printed title and variant give different volumes, require human review.
+    const volumes = new Set([...key(item.text).matchAll(/(\d+(?:\.\d+)?)(?:ลิตร|L(?![A-Z]))/g)].map(m => m[1]));
+    if (volumes.size > 1) return true;
+    const packs = text => {
+      const values = [...text.matchAll(/(\d+)ห่อ(?:แถม(\d+))?/g)];
+      return values.length === 1 ? Number(values[0][1]) + Number(values[0][2] || 0) : null;
+    };
+    const count = packs(source), expected = packs(name);
+    return count !== null && expected !== null && count !== expected;
+  }
+
+  // A stored legacy key may only reorder this row, never substitute another item.
+  function sameRowContent(a, b) {
+    const chars = text => Array.from(text.replace(/\s/g, '')).sort().join('');
+    if (chars(a) === chars(b)) return true;
+    // The column reader removes isolated Thai combining marks at truncation edges.
+    return chars(a.replace(/(?:^|\s)\p{M}+(?=\s|$)/gu, '')) === chars(b);
+  }
+
   function match(index, platform, item, assignments, identityApi, prepared) {
+    const current = matchExact(index, platform, item, assignments, identityApi, prepared);
+    if (platform !== 'SHOPEE' || !item?.text || !identityApi?.resolve) return current;
+    const conflict = reason => ({ status: 'ambiguous', reason, evidence: current.evidence });
+    let selected = current;
+    // Only retry an absent catalog key. Never override identity or assignment errors.
+    if (item.legacyRowText && typeof item.legacyRowText === 'string' &&
+        (current.reason === 'catalog_text_not_found' || current.status === 'matched') &&
+        !identityApi.extractSellerSku?.(platform, item) && sameRowContent(item.legacyRowText, item.text)) {
+      const legacy = matchExact(index, platform, { text: item.legacyRowText }, assignments, identityApi, prepared);
+      if (legacy.status === 'ambiguous') return conflict('legacy_identity_conflict');
+      if (legacy.status === 'matched' && ['local_product_exact_verified', 'registry_manual_alias_exact_verified'].includes(legacy.reason)) {
+        if (current.status === 'matched') {
+          if (normalizeMatchKey(current.rule.shortName) !== normalizeMatchKey(legacy.rule.shortName))
+            return conflict('legacy_name_conflict');
+        } else selected = { ...legacy, legacyRowMatch: true };
+      }
+    }
+    return selected.status === 'matched' && contradictsLabel(item, selected.rule.shortName)
+      ? conflict('label_name_conflict') : selected;
+  }
+
+  function matchExact(index, platform, item, assignments, identityApi, prepared) {
     if (!identityApi || typeof identityApi.resolve !== 'function') {
       return { status: 'unmatched', reason: 'registry_identity_unavailable' };
     }
