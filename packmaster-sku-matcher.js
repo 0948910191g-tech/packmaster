@@ -459,6 +459,10 @@
     const cleanBaseName = String(baseName || '').trim().replace(/\u00A0/g, ' ');
     const normalizedQty = Math.max(1, parseInt(qty, 10) || 1);
     if (normalizedQty <= 1) return cleanBaseName;
+    // Specifications describe one unit. Keep the order multiplier separate.
+    if (/\d\s*(?:ซอง|ห่อ|ชิ้น|แผ่น)\s*\/\s*\d+\s*(?:แผ่น|ชิ้น|ซอง|ห่อ)|\d\s*(?:%|ml|kg|g|l|มล\.?|ลิตร|กรัม|กก\.?)\s*$|\d\.\d+\s*$/i.test(cleanBaseName)) {
+      return cleanBaseName + ' ×' + normalizedQty;
+    }
 
     const numberMatches = Array.from(cleanBaseName.matchAll(/\d+/g));
     if (numberMatches.length === 0) return cleanBaseName;

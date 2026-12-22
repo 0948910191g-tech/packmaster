@@ -634,6 +634,19 @@
       return { status: 'ambiguous', reason: 'registry_identity_changed', evidence };
     }
 
+    // Legacy workspaces stored catalog titles in the internal-name field.
+    // Quarantine at read time without deleting assignments or manual aliases.
+    const title = String(candidate.productName || candidate.title || '').trim();
+    const variant = String(candidate.variantName || '').trim();
+    const compact = value => value.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+    const seller = String(candidate.sellerSku || assignment.sellerSku || '').trim();
+    if (platform === 'SHOPEE' && !assignment.manualSkuAliases?.length &&
+        [title, seller, variant, title && variant && title + ' • ' + variant,
+          seller && variant && seller + ' • ' + variant].some(value =>
+          value && compact(value.slice(0, 150)) === compact(assignment.shortName))) {
+      return { status: 'unmatched', reason: 'internal_name_not_assigned', evidence };
+    }
+
     const keyword = normalizeSku(evidence.sellerSku) ||
       String(candidate.variantName || candidate.productName || evidence.catalogKey || '').trim();
     return {
