@@ -346,7 +346,48 @@
     };
   }
 
+  // A matching snapshot needs catalog identities and local products as well
+  // as assignments. Never copy workspace settings, orders or print history.
+  function nameFile({ store, assignments }, registryApi, matcherApi) {
+    const { schema, version, updatedAt, platforms, localProducts } = registryApi.validateStore(store);
+    const registry = { schema, version, updatedAt, platforms, localProducts: localProducts || [] };
+    return {
+      schema: 'packmaster-product-names', version: 1,
+      registry, assignments: matcherApi.validateAssignments(assignments)
+    };
+  }
+
+  function readNameFile(data, registryApi, matcherApi) {
+    if (data?.version !== 1 || !['packmaster-product-names', 'packmaster-workspace-backup'].includes(data.schema)) {
+      throw new Error('เลือกไฟล์ชื่อสินค้า หรือ Backup ของ PackMaster รุ่นที่รองรับ');
+    }
+    const source = data.schema === 'packmaster-workspace-backup'
+      ? { store: data.settings?.marketplaceRegistry, assignments: data.settings?.registryAssignments }
+      : { store: data.registry, assignments: data.assignments };
+    const file = nameFile(source, registryApi, matcherApi);
+    if (!file.assignments.entries.length && !file.registry.localProducts.length) {
+      throw new Error('ไฟล์นี้ไม่มีชื่อสินค้า');
+    }
+    return file;
+  }
+
+  function replaceNames(storage, file, registryApi, matcherApi) {
+    const next = readNameFile(file, registryApi, matcherApi);
+    const previous = storage.getItem(registryApi.STORAGE_KEY);
+    registryApi.saveStore(storage, next.registry);
+    try {
+      matcherApi.saveLocalAssignments(storage, next.assignments);
+    } catch (error) {
+      // The second setItem failed, so the old assignments are still intact.
+      if (previous === null) storage.removeItem(registryApi.STORAGE_KEY);
+      else storage.setItem(registryApi.STORAGE_KEY, previous);
+      throw error;
+    }
+    return next;
+  }
+
   return {
+    nameFile, readNameFile, replaceNames,
     REGISTRY_URL,
     ASSIGNMENTS_URL,
     REGISTRY_BRAND_CATEGORIES,

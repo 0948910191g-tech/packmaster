@@ -515,6 +515,8 @@
       const [registryAssignmentsError, setRegistryAssignmentsError] = useState(() => localStartupSnapshot?.registryAssignmentsError || '');
       const [registryAssignmentsBusy, setRegistryAssignmentsBusy] = useState(false);
       const [registryNameDrafts, setRegistryNameDrafts] = useState({});
+      const [namePreview, setNamePreview] = useState(null);
+      const [readingNames, setReadingNames] = useState(false);
       useEffect(() => {
         if (!cloudMode || !reprintSnapshotApi || typeof cloud.getDocument !== 'function') return;
         let active = true;
@@ -2671,6 +2673,80 @@
         setTimeout(() => URL.revokeObjectURL(url), 0);
       };
 
+      const nameTransferBusy = readingNames || workspaceBusy || marketplaceRegistryBusy ||
+        registryAssignmentsBusy || loadingStatus.active || !registryAssignmentsLoaded ||
+        !!registryAssignmentsError || !!marketplaceRegistryLoadError || !localRegistryBootstrapApi?.readNameFile;
+      const downloadNames = (current, prefix = 'PackMaster_Names') => {
+        const file = localRegistryBootstrapApi.nameFile(current, marketplaceRegistryApi, registryMatcherApi);
+        if (!file.assignments.entries.length && !file.registry.localProducts.length) return false;
+        downloadLocalText(prefix + '_' + new Date().toISOString().replace(/[:.]/g, '-') + '.json',
+          'application/json', JSON.stringify(file));
+        return true;
+      };
+      const exportNames = () => {
+        try {
+          if (!downloadNames(rereadLocalNamingState())) showToast('ยังไม่มีชื่อสินค้าที่บันทึกไว้', 'error');
+        } catch (err) { showToast(err.message, 'error'); }
+      };
+      const previewNames = async event => {
+        const file = event.target.files[0];
+        event.target.value = '';
+        if (!file || nameTransferBusy) return;
+        setReadingNames(true);
+        setNamePreview(null);
+        try {
+          const before = rereadLocalNamingState();
+          const next = localRegistryBootstrapApi.readNameFile(
+            JSON.parse((await file.text()).replace(/^\uFEFF/, '')), marketplaceRegistryApi, registryMatcherApi);
+          registryIdentityApi.buildIndex(next.registry, marketplaceRegistryApi);
+          setNamePreview({ filename: file.name, next, before });
+        } catch (err) {
+          showToast('อ่านไฟล์ชื่อไม่ได้ กรุณาเลือกไฟล์ชื่อสินค้า หรือ Backup ของ PackMaster ที่สมบูรณ์', 'error');
+        } finally { setReadingNames(false); }
+      };
+      const importNames = () => {
+        if (!namePreview || nameTransferBusy || cloudMode) return;
+        try {
+          const { before, next } = namePreview;
+          const current = rereadLocalNamingState({ assignments: before.assignments, registry: before.store });
+          downloadNames(current, 'PackMaster_Names_BeforeImport');
+          const saved = localRegistryBootstrapApi.replaceNames(window.localStorage, next, marketplaceRegistryApi, registryMatcherApi);
+          setMarketplaceRegistry(saved.registry);
+          setRegistryAssignments(saved.assignments);
+          setRegistryNameDrafts({});
+          setRegistryLinkSellerSku('');
+          setRegistryLinkShortName('');
+          setRegistryLinkRowIndex(0);
+          setNamePreview(null);
+          showToast('นำเข้าชื่อสินค้าแล้ว • งานที่ยังไม่พิมพ์จะใช้ชื่อชุดใหม่', 'success');
+        } catch (err) { showToast('นำเข้าชื่อไม่สำเร็จ • ' + err.message, 'error'); }
+      };
+      const nameTransferPanel = !cloudMode && (
+        <div className="pm-card p-5 mb-4" data-pm-name-transfer>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="font-black text-slate-900">ย้ายชื่อสินค้าระหว่างเครื่อง</h3>
+              <p className="text-sm text-slate-600 mt-1">ส่งออกจากเครื่องหลัก แล้วนำเข้าไฟล์เดียวกันที่เครื่องทีม</p>
+              <p className="text-xs text-slate-500 mt-1">เครื่องนี้มีชื่อผูกทะเบียน {registryAssignments?.entries?.length || 0} รายการ และสินค้า Local {marketplaceRegistry?.localProducts?.length || 0} รายการ</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="pm-secondary-btn" disabled={nameTransferBusy} onClick={exportNames}>ส่งออกชื่อสินค้า</button>
+              <button type="button" className="pm-primary-btn" disabled={nameTransferBusy} onClick={() => document.getElementById('pm-name-file').click()}>{readingNames ? 'กำลังอ่านไฟล์…' : 'นำเข้าชื่อสินค้า'}</button>
+              <input hidden id="pm-name-file" type="file" accept=".json" onChange={previewNames}/>
+            </div>
+          </div>
+          {namePreview && <div className="mt-4 p-4 rounded-xl bg-amber-50 text-amber-900 text-sm" role="region" aria-label="ตรวจชื่อก่อนนำเข้า">
+            <strong className="break-all">{namePreview.filename}</strong>
+            <p className="my-2">ในไฟล์มีชื่อผูกทะเบียน {namePreview.next.assignments.entries.length} รายการ และสินค้า Local {namePreview.next.registry.localProducts.length} รายการ</p>
+            <p>จะแทนที่ทะเบียนสินค้าและชื่อทั้งหมดในเครื่องนี้ รวมถึงชื่อที่ไม่มีในไฟล์ ระบบจะดาวน์โหลดชื่อเดิมไว้ให้ก่อนเปลี่ยน งานแพ็กและประวัติพิมพ์จะยังอยู่</p>
+            <div className="mt-3 flex gap-2">
+              <button type="button" className="pm-primary-btn" disabled={nameTransferBusy} onClick={importNames}>ยืนยันใช้ชื่อจากไฟล์</button>
+              <button type="button" className="pm-secondary-btn" onClick={() => setNamePreview(null)}>ยกเลิก</button>
+            </div>
+          </div>}
+        </div>
+      );
+
       const buildLocalDiagnostics = () => {
         if (!diagnosticsApi) throw new Error('Diagnostics module is not available');
         const processedOrders = batches.reduce((sum, batch) => sum + (Number(batch.totalOrders) || 0), 0);
@@ -4787,6 +4863,7 @@
 
                 {activeView === 'sku' && (
                   <section data-pm-view="sku" data-pm-registry-matcher-page data-pm-sku-layout className="pm-page">
+                    {nameTransferPanel}
                     <div className="pm-card p-6">
                       <div className="pm-eyebrow">Registry-only SKU Matcher</div>
                       <h2 className="pm-page-title">SKU ทะเบียนสินค้า</h2>
@@ -4872,6 +4949,7 @@
 
                 {activeView === 'marketplace-registry' && (
                   <section data-pm-view="marketplace-registry" className="pm-page">
+                    {nameTransferPanel}
                     <div className="pm-page-head"><div><div className="pm-eyebrow">Marketplace Catalog</div><h2 className="pm-page-title">ทะเบียนสินค้า Marketplace</h2><p className="pm-page-subtitle">ตั้งชื่อแพ็กได้ทุก SKU/ตัวเลือก รวมถึงสินค้าที่ไม่มี Seller SKU หรือไม่มีแถว SKU ด้วย Product ID ที่ระบุตัวได้แน่นอน</p></div><div className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-black"><PMIcon name="shield"/> {cloudMode ? 'Cloud Registry • Exact SKU Only' : 'Local Registry • Exact SKU Only'}</div></div>
 
                     {marketplaceRegistryLoadError && <div role="alert" className="pm-card mb-4 border-2 border-amber-300 bg-amber-50 p-4"><div className="text-sm font-black text-amber-900">อ่านทะเบียนเดิมไม่สำเร็จ</div><div className="mt-1 text-xs font-semibold text-amber-800">{marketplaceRegistryLoadError} • ระบบคงข้อมูลเดิมไว้จนกว่าจะเลือกนำเข้าและยืนยันสร้างทะเบียนใหม่</div></div>}

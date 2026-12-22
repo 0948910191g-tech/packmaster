@@ -117,7 +117,7 @@
 
   const extractBundleSignature = (value) => {
     const compact = normalizeMatchText(value).replace(/\s+/g, '');
-    const match = compact.match(/(\d{1,3})(?:แถม|free)(\d{1,3})/i);
+    const match = compact.match(/(\d{1,3})(?:แถม|free)(?:เล็ก|ใหญ่)?(\d{1,3})/i);
     return match ? `${parseInt(match[1], 10)}+${parseInt(match[2], 10)}` : null;
   };
 
@@ -472,7 +472,9 @@
       return /(?:^|[\s/_-])(?:hoya|v|gen|air|pro|max|mini|plus|model|ver|version|type|ซีรีส์|รุ่น)[\s/_-]*$/i.test(before) || /[a-zA-Z]+$/.test(before);
     };
 
-    const bundleSignature = extractBundleSignature(sourceKeyword) || extractBundleSignature(cleanBaseName);
+    const namedSet = cleanBaseName.match(/(?:ใหญ่(\d+)เล็ก(\d+)|เล็ก(\d+)ใหญ่(\d+))$/);
+    const bundleSignature = extractBundleSignature(sourceKeyword) || extractBundleSignature(cleanBaseName) ||
+      (namedSet && namedSet.slice(1).filter(Boolean).join('+'));
     if (bundleSignature) {
       const componentQtys = bundleSignature.split('+').map(value => parseInt(value, 10)).filter(Number.isFinite);
       if (componentQtys.length > 0 && numberMatches.length >= componentQtys.length) {

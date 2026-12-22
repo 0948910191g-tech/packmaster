@@ -370,16 +370,21 @@
       return left.length === 1 && right.length === 1 && left[0] !== right[0];
     };
     if (different([/ชมพู|เด้งชม/, /ม่วง/]) ||
-        different([/WHITEMUSK/, /ENGLISHPEAR|กลิ่นENGLISH/, /ออริจินอล/, /JASMINE|มะลิ/, /LAVENDER|ลาเวนเดอร์/]) ||
+        different([/WHITEMUSK/, /ENGLISHPEAR|กลิ่นENGLISH|ถุงมือENGLISH/, /ออริจินอล/, /JASMINE|มะลิ/, /LAVENDER|ลาเวนเดอร์/]) ||
         different([/ไม่มีน้ำหอม/, /(?<!ไม่)มีน้ำหอม/])) return true;
     // If the printed title and variant give different volumes, require human review.
-    const volumes = new Set([...key(item.text).matchAll(/(\d+(?:\.\d+)?)(?:ลิตร|L(?![A-Z]))/g)].map(m => m[1]));
-    if (volumes.size > 1) return true;
+    const litres = text => [...text.matchAll(/(\d+(?:\.\d+)?)(?:ลิตร|L(?![A-Z]))/g)].map(m => Number(m[1]));
+    const volumes = new Set(litres(key(item.text)));
+    if (volumes.size > 1 || (volumes.size && litres(name).some(v => !volumes.has(v)))) return true;
     const packs = text => {
       const values = [...text.matchAll(/(\d+)ห่อ(?:แถม(\d+))?/g)];
       return values.length === 1 ? Number(values[0][1]) + Number(values[0][2] || 0) : null;
     };
-    const count = packs(source), expected = packs(name);
+    // A variant can be just a scent. Use an explicit pack count in the
+    // title only when the variant does not already specify its own size.
+    const count = source.includes('ห่อ') ? packs(source) : packs(key(item.catalogPair?.[0] || ''));
+    const shorthand = name.match(/^(?:เด้งม่วง|เด้งชม(?:พู)?|ม่วง|ชม(?:พู)?|HOYAVALUE)([1-9]\d*)$/);
+    const expected = shorthand ? Number(shorthand[1]) : packs(name);
     return count !== null && expected !== null && count !== expected;
   }
 

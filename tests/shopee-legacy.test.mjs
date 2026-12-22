@@ -14,6 +14,17 @@ function run(item, entries){
  return matcher.match(idx,'SHOPEE',item,matcher.newAssignments(),id);
 }
 const old=['Wash Gloves 1 ห่อ White Musk เช็ดตัว','','White Musk 1 ห่อ'];
+test('exact local aliases must also agree with printed pack, volume and scent', () => {
+  for (const [title, variant, name] of [
+    ['HAKU 6 ห่อ', 'กลิ่นลาเวนเดอร์', 'ลาเวนเดอร์ 12 ห่อ'],
+    ['Alcohol', '1 ลิตร', '5L'],
+    ['HOYA', '12 ห่อ', 'เด้งม่วง6'],
+    ['Wash Gloves', '1 ห่อ White Musk', 'ถุงมือ English 1ห่อ']
+  ]) {
+    const item = { text: title+' '+variant, catalogPair:[title,variant] };
+    assert.equal(run(item, [[title,variant,name]]).reason, 'label_name_conflict');
+  }
+});
 test('wrapped legacy exact match survives JSON storage and keeps variants distinct',()=>{
  assert.equal(run(JSON.parse(JSON.stringify(row())),[old]).rule?.shortName,old[2]);
  assert.notEqual(run(row('1 ห่อ English Pear'),[old]).status,'matched');
