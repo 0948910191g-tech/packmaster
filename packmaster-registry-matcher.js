@@ -391,6 +391,35 @@
     return chars(a.replace(/(?:^|\s)\p{M}+(?=\s|$)/gu, '')) === chars(b);
   }
 
+  // Compare exact saved names only. A missing trailing unit is safe when
+  // the same single pack count is printed on the source row.
+  function equivalentShopeeNames(item, current, legacy) {
+    const a = normalizeMatchKey(current), b = normalizeMatchKey(legacy);
+    if (a === b) return true;
+    // Only recognize glove abbreviations when both saved names independently
+    // agree with the complete printed variant, including the pack count.
+    if (item.catalogPair && normalizeMatchKey(item.catalogPair[0]).includes('WASHGLOVES')) {
+      const variant = normalizeMatchKey(item.catalogPair[1]).match(/^([1-9]\d*)ห่อ(?:กลิ่น)?(ENGLISHPEAR|WHITEMUSK)$/);
+      if (variant) {
+        const agrees = name => {
+          const parts = name.match(/^ถุงมือ(?:กลิ่น)?(ENGLISHPEAR|ENGLISH|WHITEMUSK)([1-9]\d*)(?:ห่อ)?$/);
+          return parts && parts[2] === variant[1] &&
+            (parts[1] === 'ENGLISH' ? 'ENGLISHPEAR' : parts[1]) === variant[2];
+        };
+        if (agrees(a) && agrees(b)) return true;
+      }
+    }
+    const bare = a.length < b.length ? a : b;
+    const full = a.length < b.length ? b : a;
+    if (full !== bare + 'ห่อ') return false;
+    const count = bare.match(/(\d+)$/)?.[1];
+    const label = normalizeMatchKey(item.text);
+    if (!count || /แถม|\+|หรือ/.test(label)) return false;
+    const packs = [...label.matchAll(/(\d+)ห่อ/g)];
+    return packs.length === 1 && packs[0][1] === count &&
+      !contradictsLabel(item, legacy);
+  }
+
   function match(index, platform, item, assignments, identityApi, prepared) {
     const current = matchExact(index, platform, item, assignments, identityApi, prepared);
     if (platform !== 'SHOPEE' || !item?.text || !identityApi?.resolve) return current;
@@ -404,7 +433,7 @@
       if (legacy.status === 'ambiguous') return conflict('legacy_identity_conflict');
       if (legacy.status === 'matched' && ['local_product_exact_verified', 'registry_manual_alias_exact_verified'].includes(legacy.reason)) {
         if (current.status === 'matched') {
-          if (normalizeMatchKey(current.rule.shortName) !== normalizeMatchKey(legacy.rule.shortName))
+          if (!equivalentShopeeNames(item, current.rule.shortName, legacy.rule.shortName))
             return conflict('legacy_name_conflict');
         } else selected = { ...legacy, legacyRowMatch: true };
       }

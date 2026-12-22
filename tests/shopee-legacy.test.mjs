@@ -31,3 +31,29 @@ test('conflicting volumes require review',()=>{
  const item={text:'Alcohol 1 ลิตร 5L', catalogPair:['Alcohol 1 ลิตร','5L']};
  assert.equal(run(item,[['Alcohol 1 ลิตร','5L','5L']]).status,'ambiguous');
 });
+
+function compareNames(first, second, title='แพ็ค 6 ห่อ HAKU Extra Cooling', variant='กลิ่นลาเวนเดอร์') {
+  const legacyRowText = title + ' ' + variant + ' เย็น';
+  return run({text:title+' เย็น '+variant, catalogPair:[title+' เย็น',variant],legacyRowText},
+    [[title+' เย็น',variant,first],[legacyRowText,'',second]]);
+}
+test('allow omitted pack unit only when the PDF confirms the count',()=>{
+  for(const names of [['เย็น ม.6ห่อ','เย็น ม.6'],['เย็น ม.6','เย็น ม.6 ห่อ']]){
+    assert.equal(compareNames(...names).rule?.shortName,names[0]);
+  }
+});
+test('retain review for different units, colors, scents, formulas and counts',()=>{
+  for(const name of ['เย็น ม.6ลัง','เย็น ม.16','เย็น ข.6','เย็น ม.6 มะลิ','เย็น ม.6 ไม่มีน้ำหอม']){
+    assert.equal(compareNames('เย็น ม.6ห่อ',name).status,'ambiguous');
+  }
+  for(const title of ['HAKU','16 ห่อ HAKU','6 ห่อ แถม 1','6 ห่อ หรือ 12 ห่อ']){
+    assert.equal(compareNames('เย็น ม.6ห่อ','เย็น ม.6',title).status,'ambiguous');
+  }
+});
+test('glove shorthand needs the exact scent and pack on the label',()=>{
+ const check=(variant,name)=>compareNames(name,'ถุงมือ กลิ่น English 1ห่อ','HOYA Wash Gloves',variant).status;
+ assert.equal(check('1 ห่อ กลิ่น EnglishPear','ถุงมือ English Pear 1 ห่อ'),'matched');
+ for(const variant of ['1 ห่อ White Musk','2 ห่อ EnglishPear','1 ห่อ EnglishPear & Freesia'])
+   assert.equal(check(variant,'ถุงมือ English Pear 1 ห่อ'),'ambiguous');
+ assert.equal(check('1 ห่อ EnglishPear','ถุงมือ White Musk 1 ห่อ'),'ambiguous');
+});
