@@ -92,9 +92,27 @@
     return lines.join('\n');
   }
 
+  function formatSkuConflictResolutionSummary(resolution) {
+    if (!resolution || !Array.isArray(resolution.applied) || resolution.applied.length === 0) return '';
+    const lines = [
+      `จัดการ SKU conflict ${resolution.applied.length} กลุ่ม (ข้าม ${resolution.excludedRules.length} กฎที่ขัดกัน, นำเข้า SKU Rules ${resolution.rules.length} กฎ):`
+    ];
+    for (const entry of resolution.applied) {
+      if (entry.action === 'keep' && entry.keptRule) {
+        const skipped = entry.excludedRules.map(r => `"${r.keyword}" → "${r.shortName}"`).join(', ');
+        lines.push(`- "${entry.normalizedKeyword}": เลือก "${entry.keptRule.keyword}" → "${entry.keptRule.shortName}" (ข้าม ${skipped})`);
+      } else if (entry.action === 'skip') {
+        const skipped = entry.excludedRules.map(r => `"${r.keyword}" → "${r.shortName}"`).join(' / ');
+        lines.push(`- "${entry.normalizedKeyword}": ข้ามทั้งกลุ่ม (${skipped})`);
+      }
+    }
+    return lines.join('\n');
+  }
+
   return {
     formatBackupDate,
     describeRestoreImpact,
-    buildRestoreConfirmMessage
+    buildRestoreConfirmMessage,
+    formatSkuConflictResolutionSummary
   };
 });

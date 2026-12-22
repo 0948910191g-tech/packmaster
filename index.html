@@ -3252,6 +3252,28 @@
         setRestoreFileName('');
       };
 
+      const handleSelectRestoreSkuConflict = (normalizedKeyword, decision) => {
+        setRestorePreview(prev => prev ? {
+          ...prev,
+          skuConflictResolutions: {
+            ...(prev.skuConflictResolutions || {}),
+            [normalizedKeyword]: decision
+          }
+        } : prev);
+      };
+
+      const handleSkipAllRestoreSkuConflicts = () => {
+        setRestorePreview(prev => {
+          const conflicts = prev?.skuIntegrityReport?.conflicts;
+          if (!prev || !Array.isArray(conflicts) || conflicts.length === 0) return prev;
+          const next = { ...(prev.skuConflictResolutions || {}) };
+          conflicts.forEach(conflict => {
+            next[conflict.normalizedKeyword] = { action: 'skip' };
+          });
+          return { ...prev, skuConflictResolutions: next };
+        });
+      };
+
       const handleMarketplaceRegistryImport = async (event, expectedPlatform) => {
         const file = event.target.files && event.target.files[0];
         if (!file) return;
@@ -3457,8 +3479,8 @@
             ? null
             : marketplaceRegistryApi.validateStore(backup.settings.marketplaceRegistry);
           const preparedRules = prepareSkuRules(backup.skuRules, `restore-${Date.now()}`);
-          if (preparedRules.report.conflicts.length > 0) {
-            throw new Error(`Backup มี SKU conflict ${preparedRules.report.conflicts.length} กลุ่ม ต้องให้ผู้ใช้ตัดสินใจก่อน Restore`);
+          if (preparedRules.report.invalid.length > 0) {
+            throw new Error(`Backup มี SKU rule ที่ไม่ถูกต้อง ${preparedRules.report.invalid.length} รายการ`);
           }
           const safeBackup = { ...backup, skuRules: preparedRules.rules };
           if (restoredMarketplaceRegistry) safeBackup.settings = { ...backup.settings, marketplaceRegistry: restoredMarketplaceRegistry };
@@ -3476,13 +3498,26 @@
             currentBindingCount: registryAssignmentsError ? null : (registryAssignments?.entries?.length || 0),
             loadErrors: localLoadErrors
           });
-          setRestorePreview({ backup: safeBackup, summary, marketplaceSummary, impact, skuIntegrityReport: preparedRules.report,
-            sourceStore: backup.settings.desktopStore || null, targetStore });
+          setRestorePreview({
+            backup: safeBackup,
+            summary,
+            marketplaceSummary,
+            impact,
+            skuIntegrityReport: preparedRules.report,
+            preparedSkuRules: preparedRules,
+            skuConflictResolutions: {},
+            sourceStore: backup.settings.desktopStore || null,
+            targetStore
+          });
           setRestoreFileName(file.name);
           const integrityNote = preparedRules.report.rekeyed.length > 0
             ? ` • จะ Re-key Rule ID ${preparedRules.report.rekeyed.length} รายการโดยไม่เปลี่ยน Keyword/ชื่อภายใน`
             : '';
-          showToast(`ตรวจไฟล์ Backup ผ่านแล้ว กรุณาตรวจ Summary ก่อน Replace${integrityNote}`, 'success');
+          if (preparedRules.report.conflicts.length > 0) {
+            showToast(`พบ SKU conflict ${preparedRules.report.conflicts.length} กลุ่มใน Backup — กรุณาเลือกรายกลุ่มหรือข้ามกลุ่มที่ขัดกันก่อน Replace Workspace (ข้อมูลส่วนอื่นพร้อมกู้คืน)`, 'warning');
+          } else {
+            showToast(`ตรวจไฟล์ Backup ผ่านแล้ว กรุณาตรวจ Summary ก่อน Replace${integrityNote}`, 'success');
+          }
         } catch (err) {
           console.error('Workspace restore file validation failed', err);
           resetRestorePreview();
@@ -3509,9 +3544,29 @@
           return;
         }
 
-        const { backup, summary, skuIntegrityReport } = restorePreview;
+        const { backup: previewBackup, summary: previewSummary, skuIntegrityReport, preparedSkuRules, skuConflictResolutions } = restorePreview;
+        let resolvedConflicts = null;
+        if (skuIntegrityReport && Array.isArray(skuIntegrityReport.conflicts) && skuIntegrityReport.conflicts.length > 0) {
+          if (!skuIntegrityApi || typeof skuIntegrityApi.resolveConflicts !== 'function' || !preparedSkuRules) {
+            showToast('โมดูลจัดการ SKU conflict ยังไม่พร้อม จึงยังไม่เริ่ม Replace Workspace', 'error');
+            return;
+          }
+          resolvedConflicts = skuIntegrityApi.resolveConflicts(preparedSkuRules, skuConflictResolutions || {}, {
+            normalize: normalizeMatchText,
+            idPrefix: `restore-${Date.now()}`
+          });
+          if (!resolvedConflicts.ok) {
+            showToast(`ยังมี SKU conflict ที่ยังไม่ได้เลือก ${resolvedConflicts.unresolved.length || skuIntegrityReport.conflicts.length} กลุ่ม — กรุณาตัดสินใจให้ครบก่อน Replace Workspace`, 'error');
+            return;
+          }
+        }
+        const backup = resolvedConflicts ? { ...previewBackup, skuRules: resolvedConflicts.rules } : previewBackup;
+        const summary = resolvedConflicts ? workspaceApi.getBackupSummary(backup) : previewSummary;
+        const conflictSummary = resolvedConflicts && restorePreviewApi.formatSkuConflictResolutionSummary
+          ? restorePreviewApi.formatSkuConflictResolutionSummary(resolvedConflicts)
+          : '';
         const integrityPreview = skuIntegrityReport
-          ? `\nSKU Integrity: Re-key ID ${skuIntegrityReport.rekeyed.length} • Same-output duplicate ${skuIntegrityReport.sameOutputDuplicates.length}`
+          ? `\nSKU Integrity: Re-key ID ${skuIntegrityReport.rekeyed.length} • Same-output duplicate ${skuIntegrityReport.sameOutputDuplicates.length}${conflictSummary ? `\n${conflictSummary}` : ''}`
           : '';
         const recoverySafetyCopy = window.packmasterDesktop?.recovery
           ? 'โดย Desktop จะบันทึก Recovery Snapshot ลงดิสก์ก่อนเริ่มกู้คืน'
@@ -3599,7 +3654,9 @@
               }
               const rules = backup.skuRules.map((rule, index) => sanitizeSkuRule(rule, `restore-${Date.now()}-${index}`));
               if (rules.some(rule => !rule)) throw new Error('Backup มี SKU rule ที่ไม่ถูกต้อง');
-              restoredRules = rules;
+              const verifiedRestoreRules = prepareSkuRules(rules, `restore-preflight-${Date.now()}`);
+              if (!verifiedRestoreRules.ok) throw new Error('Backup ยังมี SKU conflict หรือ rule ที่ไม่ถูกต้อง จึงยกเลิก Restore');
+              restoredRules = verifiedRestoreRules.rules;
             },
             buildSafetyCopy: async () => {
               const backupLocalKeys = restoreSafetyApi.readBackupLocalKeys(window.localStorage);
@@ -3743,7 +3800,10 @@
 
         if (!outcome) return;
         if (outcome.status === 'replaced') {
-          showToast(`กู้คืน Workspace สำเร็จ • Batch ${summary.batches} • Orders ${summary.orders} • ไฟล์สำเนาข้อมูลเดิมบันทึกตามที่คุณเลือกบันทึกไว้: ${outcome.safetyCopyFilename || '-'}`, 'success');
+          const conflictNote = resolvedConflicts && resolvedConflicts.applied.length > 0
+            ? ` • จัดการ SKU conflict ${resolvedConflicts.applied.length} กลุ่ม (ข้าม ${resolvedConflicts.excludedRules.length} กฎ)`
+            : '';
+          showToast(`กู้คืน Workspace สำเร็จ • Batch ${summary.batches} • Orders ${summary.orders}${conflictNote} • ไฟล์สำเนาข้อมูลเดิมบันทึกตามที่คุณเลือกบันทึกไว้: ${outcome.safetyCopyFilename || '-'}`, 'success');
           return;
         }
         console.error('Workspace replace failed', outcome.error);
@@ -4229,6 +4289,17 @@
         dialog?.focus();
         return () => previous.forEach(([node, wasInert]) => { node.inert = wasInert; });
       }, [printBusy]);
+
+      const restoreSkuConflicts = restorePreview?.skuIntegrityReport?.conflicts || [];
+      const restoreConflictResolution = restoreSkuConflicts.length > 0 && skuIntegrityApi?.resolveConflicts && restorePreview?.preparedSkuRules
+        ? skuIntegrityApi.resolveConflicts(restorePreview.preparedSkuRules, restorePreview.skuConflictResolutions || {}, { normalize: normalizeMatchText, idPrefix: 'restore' })
+        : null;
+      const unresolvedRestoreConflictCount = restoreSkuConflicts.length > 0
+        ? (restoreConflictResolution ? restoreConflictResolution.unresolved.length : restoreSkuConflicts.length)
+        : 0;
+      const effectiveRestoreSkuCount = restoreSkuConflicts.length > 0 && restoreConflictResolution?.ok
+        ? restoreConflictResolution.rules.length
+        : restorePreview?.summary?.skuRules;
 
       return (
         <div data-pm-app-root className="min-h-screen bg-[#f8fafc] text-blue-950 font-sans relative">
@@ -5028,7 +5099,45 @@
                         <label className="flex items-center gap-2 mt-3 cursor-pointer select-none text-xs font-bold text-slate-700"><input type="checkbox" checked={backupExcludeImages} onChange={e => setBackupExcludeImages(e.target.checked)} className="rounded border-slate-300 text-blue-600 focus:ring-blue-500" /><span>ไม่รวมรูปใบปะหน้า (ลดขนาดไฟล์/ซ่อนข้อมูลลูกค้า)</span></label>
                         <div className="mt-4 rounded-xl bg-amber-50 border border-amber-200 px-3 py-3 text-[11px] font-semibold leading-5 text-amber-800">Backup อาจมีข้อมูลที่อ่านจากใบออเดอร์ ควรเก็บเป็นข้อมูลภายในร้านและไม่อัปโหลดไฟล์จริงขึ้น Public GitHub</div>
 
-                        {restorePreview&&<div className="mt-4 rounded-xl border-2 border-blue-200 bg-blue-50/50 p-4"><div className="text-[10px] font-black text-blue-600">ตรวจไฟล์ผ่านแล้ว • {restoreFileName||'Backup JSON'}</div><div data-pm-desktop-restore-store-scope className="mt-2 text-xs font-bold text-slate-700">Store ต้นทาง: {restorePreview.sourceStore?.label || 'ไม่ทราบ (Web/Backup รุ่นเก่า)'}{restorePreview.sourceStore?.id ? ` (${restorePreview.sourceStore.id})` : ''} • Store ปัจจุบัน: {restorePreview.targetStore?.label || 'Web/ไม่ระบุ'}{restorePreview.targetStore?.id ? ` (${restorePreview.targetStore.id})` : ''}</div>{restorePreview.impact&&<div data-pm-restore-impact className="mt-2 text-xs font-bold text-slate-700">วันที่ Backup: {restorePreview.impact.createdAtLabel} • ชื่อที่ผูกใน Backup: {restorePreview.impact.backupBindingCount} • ชื่อที่ผูกปัจจุบันที่จะถูกแทนที่: {restorePreview.impact.currentBindingCountLabel}{restorePreview.impact.warnings.map(text => <div key={text} className="mt-1 text-[11px] font-black text-red-600">{text}</div>)}</div>}{restorePreview.marketplaceSummary&&<div className="mt-2 text-xs font-bold text-blue-800">Marketplace Registry: TikTok {restorePreview.marketplaceSummary.TIKTOK.productCount} สินค้า • Shopee {restorePreview.marketplaceSummary.SHOPEE.productCount} สินค้า</div>}<div className="grid grid-cols-3 gap-2 mt-3"><div className="pm-mini-stat"><span>SKU Rules</span><strong>{restorePreview.summary.skuRules}</strong></div><div className="pm-mini-stat"><span>Batches</span><strong>{restorePreview.summary.batches}</strong></div><div className="pm-mini-stat"><span>Orders</span><strong>{restorePreview.summary.orders}</strong></div></div><div className="flex items-center justify-between gap-2 mt-4 pt-3 border-t border-blue-200"><span className="text-[10px] font-bold text-red-600">Replace Workspace จะแทนข้อมูล Local ปัจจุบัน</span><div className="flex gap-2"><button onClick={resetRestorePreview} className="pm-ghost-btn">ยกเลิก</button><button onClick={handleConfirmWorkspaceRestore} disabled={workspaceBusy} className="pm-danger-btn">Replace Workspace</button></div></div></div>}
+                        {restorePreview&&<div className="mt-4 rounded-xl border-2 border-blue-200 bg-blue-50/50 p-4"><div className="text-[10px] font-black text-blue-600">{restoreSkuConflicts.length > 0 ? 'พบ SKU conflict ใน Backup — ต้องตัดสินใจก่อนกู้คืน' : 'ตรวจไฟล์ผ่านแล้ว'} • {restoreFileName||'Backup JSON'}</div><div data-pm-desktop-restore-store-scope className="mt-2 text-xs font-bold text-slate-700">Store ต้นทาง: {restorePreview.sourceStore?.label || 'ไม่ทราบ (Web/Backup รุ่นเก่า)'}{restorePreview.sourceStore?.id ? ` (${restorePreview.sourceStore.id})` : ''} • Store ปัจจุบัน: {restorePreview.targetStore?.label || 'Web/ไม่ระบุ'}{restorePreview.targetStore?.id ? ` (${restorePreview.targetStore.id})` : ''}</div>{restorePreview.impact&&<div data-pm-restore-impact className="mt-2 text-xs font-bold text-slate-700">วันที่ Backup: {restorePreview.impact.createdAtLabel} • ชื่อที่ผูกใน Backup: {restorePreview.impact.backupBindingCount} • ชื่อที่ผูกปัจจุบันที่จะถูกแทนที่: {restorePreview.impact.currentBindingCountLabel}{restorePreview.impact.warnings.map(text => <div key={text} className="mt-1 text-[11px] font-black text-red-600">{text}</div>)}</div>}{restorePreview.marketplaceSummary&&<div className="mt-2 text-xs font-bold text-blue-800">Marketplace Registry: TikTok {restorePreview.marketplaceSummary.TIKTOK.productCount} สินค้า • Shopee {restorePreview.marketplaceSummary.SHOPEE.productCount} สินค้า</div>}{restoreSkuConflicts.length > 0 && (
+                          <div data-pm-restore-sku-conflicts className="mt-3 rounded-xl border-2 border-amber-300 bg-amber-50 p-3">
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div>
+                                <div className="text-xs font-black text-amber-900">พบ SKU conflict {restoreSkuConflicts.length} กลุ่มใน Backup</div>
+                                <div className="text-[11px] font-semibold text-amber-800 mt-1">ระบบจะไม่เลือกหรือทิ้งกฎให้อัตโนมัติ ข้อมูลส่วนที่ปลอดภัย (Marketplace Registry, ชื่อที่ผูก, SKU Rules ที่ไม่ขัดกัน, และ Batches) พร้อมกู้คืนครบ กรุณาเลือกกฎที่จะเก็บหรือข้ามรายกลุ่มก่อนกด Replace Workspace</div>
+                              </div>
+                              <button type="button" data-pm-action="restore-skip-all-sku-conflicts" onClick={handleSkipAllRestoreSkuConflicts} className="pm-secondary-btn !py-1.5 !px-3 !text-[11px]">ข้ามทุกกลุ่มที่ขัดกัน (กู้เฉพาะข้อมูลส่วนที่ปลอดภัย)</button>
+                            </div>
+                            <div className="mt-3 space-y-2">
+                              {restoreSkuConflicts.map((conflict, groupIndex) => {
+                                const decision = restorePreview.skuConflictResolutions?.[conflict.normalizedKeyword] || null;
+                                const isSkip = decision?.action === 'skip';
+                                const isKeep = decision?.action === 'keep' && conflict.rules.some(r => String(r.id) === String(decision.ruleId));
+                                return (
+                                  <div key={conflict.normalizedKeyword} data-pm-restore-conflict-group={conflict.normalizedKeyword} className="rounded-lg border border-amber-200 bg-white p-3">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <div className="text-xs font-black text-slate-800">กลุ่ม {groupIndex + 1}: "{conflict.normalizedKeyword}"</div>
+                                      <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${isSkip || isKeep ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-50 text-red-700 border border-red-200'}`}>{isSkip ? 'เลือกแล้ว: ข้ามกลุ่มนี้' : isKeep ? 'เลือกแล้ว: เก็บ 1 กฎ' : 'รอตัดสินใจ'}</span>
+                                    </div>
+                                    <div className="flex flex-wrap gap-2 mt-2">
+                                      {conflict.rules.map(rule => {
+                                        const selected = decision?.action === 'keep' && String(decision.ruleId) === String(rule.id);
+                                        return (
+                                          <button key={String(rule.id)} type="button" data-pm-conflict-choice="keep" aria-pressed={selected} onClick={() => handleSelectRestoreSkuConflict(conflict.normalizedKeyword, { action: 'keep', ruleId: rule.id })} className={`rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-bold transition ${selected ? 'border-blue-600 bg-blue-50 text-blue-900 ring-2 ring-blue-200' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300'}`}>
+                                            <span>{rule.keyword}</span> <span className="text-slate-400">→</span> <span className="font-black">{rule.shortName}</span>
+                                          </button>
+                                        );
+                                      })}
+                                      <button type="button" data-pm-conflict-choice="skip" aria-pressed={isSkip} onClick={() => handleSelectRestoreSkuConflict(conflict.normalizedKeyword, { action: 'skip' })} className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${isSkip ? 'border-amber-600 bg-amber-100 text-amber-900 ring-2 ring-amber-200' : 'border-slate-200 bg-white text-slate-600 hover:border-amber-400'}`}>
+                                        ข้ามกลุ่มนี้ (ไม่นำเข้ากฎที่ขัดกัน)
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}<div className="grid grid-cols-3 gap-2 mt-3"><div className="pm-mini-stat"><span>SKU Rules</span><strong>{effectiveRestoreSkuCount}</strong>{restoreSkuConflicts.length > 0 && restoreConflictResolution?.ok && <div className="text-[10px] font-bold text-amber-700">ข้าม {restoreConflictResolution.excludedRules.length}</div>}</div><div className="pm-mini-stat"><span>Batches</span><strong>{restorePreview.summary.batches}</strong></div><div className="pm-mini-stat"><span>Orders</span><strong>{restorePreview.summary.orders}</strong></div></div><div className="flex flex-wrap items-center justify-between gap-2 mt-4 pt-3 border-t border-blue-200"><span className="text-[10px] font-bold text-red-600">{unresolvedRestoreConflictCount > 0 ? `กรุณาตัดสินใจ SKU conflict อีก ${unresolvedRestoreConflictCount} กลุ่มก่อนกด Replace Workspace` : 'Replace Workspace จะแทนข้อมูล Local ปัจจุบัน'}</span><div className="flex gap-2"><button onClick={resetRestorePreview} className="pm-ghost-btn">ยกเลิก</button><button onClick={handleConfirmWorkspaceRestore} disabled={workspaceBusy || unresolvedRestoreConflictCount > 0} className="pm-danger-btn disabled:opacity-50 disabled:cursor-not-allowed">Replace Workspace</button></div></div></div>}
                       </div>
 
                       <div className="pm-card p-5">

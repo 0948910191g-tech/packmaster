@@ -67,8 +67,83 @@
     };
   };
 
+  const resolveConflicts = (prepared, resolutions, options = {}) => {
+    const validPrepared = Boolean(prepared)
+      && Array.isArray(prepared.rules)
+      && Boolean(prepared.report)
+      && Array.isArray(prepared.report.conflicts)
+      && Array.isArray(prepared.report.invalid);
+    if (!validPrepared || prepared.report.invalid.length > 0) {
+      return { ok: false, rules: [], unresolved: [], applied: [], excludedRules: [], report: (prepared && prepared.report) || null };
+    }
+    if (prepared.report.conflicts.length === 0) {
+      return {
+        ok: true,
+        rules: prepared.rules.map(rule => ({ ...rule })),
+        unresolved: [],
+        applied: [],
+        excludedRules: [],
+        report: prepared.report
+      };
+    }
+
+    const excludedIndexes = new Set();
+    const unresolved = [];
+    const applied = [];
+
+    prepared.report.conflicts.forEach(conflict => {
+      const decision = resolutions && typeof resolutions === 'object' ? resolutions[conflict.normalizedKeyword] : null;
+      if (decision && decision.action === 'skip') {
+        conflict.indexes.forEach(idx => excludedIndexes.add(idx));
+        applied.push({
+          normalizedKeyword: conflict.normalizedKeyword,
+          action: 'skip',
+          keptRule: null,
+          excludedRules: conflict.rules.map(rule => ({ ...rule }))
+        });
+      } else if (decision && decision.action === 'keep' && decision.ruleId != null && String(decision.ruleId) !== '') {
+        const matchPos = conflict.rules.findIndex(rule => String(rule.id) === String(decision.ruleId));
+        if (matchPos === -1) {
+          unresolved.push(conflict);
+        } else {
+          conflict.indexes.forEach((idx, i) => {
+            if (i !== matchPos) excludedIndexes.add(idx);
+          });
+          applied.push({
+            normalizedKeyword: conflict.normalizedKeyword,
+            action: 'keep',
+            keptRule: { ...conflict.rules[matchPos] },
+            excludedRules: conflict.rules.filter((_, i) => i !== matchPos).map(rule => ({ ...rule }))
+          });
+        }
+      } else {
+        unresolved.push(conflict);
+      }
+    });
+
+    const excludedRules = prepared.rules
+      .filter((_, idx) => excludedIndexes.has(idx))
+      .map(rule => ({ ...rule }));
+
+    if (unresolved.length > 0) {
+      return { ok: false, rules: [], unresolved, applied, excludedRules, report: prepared.report };
+    }
+
+    const candidateRules = prepared.rules
+      .filter((_, idx) => !excludedIndexes.has(idx))
+      .map(rule => ({ ...rule }));
+
+    const verified = prepareRules(candidateRules, options);
+    if (!verified.ok) {
+      return { ok: false, rules: [], unresolved: verified.report.conflicts, applied, excludedRules, report: verified.report };
+    }
+
+    return { ok: true, rules: verified.rules, unresolved: [], applied, excludedRules, report: verified.report };
+  };
+
   return {
     nextUniqueId,
-    prepareRules
+    prepareRules,
+    resolveConflicts
   };
 });
