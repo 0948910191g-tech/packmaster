@@ -70,7 +70,7 @@ desktopHtml = desktopHtml.replace(runtimeTailwindConfig, '');
 const csp = `<meta http-equiv="Content-Security-Policy"
     content="default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; worker-src 'self' blob:; font-src 'self' data:;">`;
 desktopHtml = desktopHtml.replace('<meta charset="UTF-8">', '<meta charset="UTF-8">\n  ' + csp);
-const dataSeparationNotice = `<aside id="packmaster-desktop-data-notice" class="no-print" role="note" style="position:relative;z-index:100000;padding:10px 18px;background:#fff7d6;color:#713f12;border-bottom:1px solid #f5d36a;font:600 13px/1.5 system-ui,sans-serif;text-align:center">ข้อมูลใน Packmaster Web และ Desktop แยกเก็บกันบนคนละพื้นที่ — หากต้องการย้ายข้อมูล ให้สำรองข้อมูล Workspace (Backup) จากฝั่งต้นทาง แล้วตรวจรายการและกู้คืน (Restore) ในฝั่งปลายทางก่อนแทนที่ข้อมูลเดิม</aside>`;
+const dataSeparationNotice = `<aside id="packmaster-desktop-data-notice" class="no-print" role="note" style="position:relative;z-index:100000;padding:10px 18px;background:#fff7d6;color:#713f12;border-bottom:1px solid #f5d36a;font:600 13px/1.5 system-ui,sans-serif;text-align:center">PackMaster Web และ Desktop เก็บข้อมูลแยกกัน • ใช้เมนูย้ายชื่อสินค้าหากต้องการใช้ชื่อชุดเดียวกันทั้งสองฝั่ง</aside>`;
 if (!desktopHtml.includes('<body')) throw new Error('Expected page body was not found for Desktop data notice');
 desktopHtml = desktopHtml.replace(/<body([^>]*)>/, '<body$1>\n  ' + dataSeparationNotice);
 const storeManager = `<script>

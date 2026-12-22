@@ -58,11 +58,12 @@
 
   <script src="./packmaster-desktop-recovery.js"></script>
   <script type="text/babel">
+    const isDesktop = location.protocol === 'packmaster:';
     const desktopRecoveryGate = window.PackMasterDesktopRecovery.createStartupGate({
       bridge: window.packmasterDesktop,
       document,
       storage: window.localStorage,
-      isDesktop: location.protocol === 'packmaster:',
+      isDesktop,
       reload: () => window.location.reload()
     });
     window.__pmDesktopRecoveryGate = desktopRecoveryGate;
@@ -2840,7 +2841,7 @@
           return batch && Boolean(getBatchArchivedAt(batch));
         });
         if (deletableIds.length === 0) { setSelectedArchivedBatchIds([]); return; }
-        if (!window.confirm(`ลบ Batch ที่เก็บเข้าคลังแล้ว ${deletableIds.length} รายการถาวรจาก Browser นี้หรือไม่?\n\nการลบนี้ย้อนกลับไม่ได้ เว้นแต่มี Workspace Backup`)) return;
+        if (!window.confirm(`ลบ Batch ที่เก็บเข้าคลังแล้ว ${deletableIds.length} รายการถาวรจาก Browser นี้หรือไม่?\n\nการลบนี้ย้อนกลับไม่ได้`)) return;
         const deletedIds = [];
         try {
           for (const batchId of deletableIds) {
@@ -4717,7 +4718,7 @@
                     {showLocalDataNotice && (
                       <div className="pm-info-banner mb-5">
                         <PMIcon name="shield" className="w-5 h-5 shrink-0" />
-                        <div className="flex-1"><div className="font-black text-sm">แต่ละ Batch ถูกแยกออกจากกันในเครื่องนี้</div><div className="text-xs font-semibold opacity-65 mt-0.5">เริ่มงานแพ็กใหม่ได้โดยงานเดิมไม่หาย • ควรสำรอง Workspace ก่อนย้ายเครื่องหรือล้าง Browser</div></div>
+                        <div className="flex-1"><div className="font-black text-sm">แต่ละ Batch ถูกแยกออกจากกันในเครื่องนี้</div><div className="text-xs font-semibold opacity-65 mt-0.5">เริ่มงานแพ็กใหม่ได้โดยงานเดิมยังอยู่ใน Browser นี้</div></div>
                         <button onClick={dismissLocalDataNotice} className="pm-ghost-btn text-xs">เข้าใจแล้ว</button>
                       </div>
                     )}
@@ -4960,7 +4961,7 @@
 
                     {!cloudMode && (marketplaceRegistry?.localProducts || []).length > 0 && <details className="pm-card p-4 mb-4">
                       <summary className="cursor-pointer text-sm font-bold text-slate-900">สินค้าที่สร้างใน Local ({marketplaceRegistry.localProducts.length})</summary>
-                      <p className="mt-2 text-xs text-slate-700">รายการเหล่านี้อยู่ในเครื่องนี้และรวมอยู่ใน Workspace Backup</p>
+                      <p className="mt-2 text-xs text-slate-700">รายการเหล่านี้อยู่ในเครื่องนี้และรวมในไฟล์ส่งออกชื่อสินค้า</p>
                       <div className="mt-2 max-h-64 overflow-y-auto">{marketplaceRegistry.localProducts.map(product => <div key={product.id} className="border-t border-slate-200 py-2 text-xs text-slate-700"><div className="font-bold text-slate-900 break-words">{product.productText}</div><div>ตัวเลือก: {product.variantText || 'ไม่มีในใบ'} · SKU: {product.sellerSku || 'ไม่มี'} · ชื่อในคลัง: {product.shortName} · {product.platform}</div></div>)}</div>
                     </details>}
                     <div className="grid xl:grid-cols-2 gap-3 mb-4">
@@ -5162,16 +5163,16 @@
 
                     </details>
 
-                    <div className="mt-4 text-xs font-semibold text-slate-500">{cloudMode ? 'ทะเบียน TikTok/Shopee และชื่อภายในที่ยืนยันแล้วเป็นข้อมูลกลางบน Cloud • ถ้า Seller SKU ว่างหรือซ้ำ ระบบใช้ Product ID + Model ID/ตัวเลือกเป็นตัวตนของแถวแทน • ไม่ใช้ Keyword Matcher เดิม' : 'ทะเบียนและชื่อภายในที่ยืนยันแล้วเก็บใน Browser เครื่องนี้และรวมใน Workspace Backup • ถ้า Seller SKU ว่างหรือซ้ำ ระบบใช้ Product ID + Model ID/ตัวเลือกเป็นตัวตนของแถวแทน'}</div>
+                    <div className="mt-4 text-xs font-semibold text-slate-500">{cloudMode ? 'ทะเบียน TikTok/Shopee และชื่อภายในที่ยืนยันแล้วเป็นข้อมูลกลางบน Cloud • ถ้า Seller SKU ว่างหรือซ้ำ ระบบใช้ Product ID + Model ID/ตัวเลือกเป็นตัวตนของแถวแทน • ไม่ใช้ Keyword Matcher เดิม' : 'ทะเบียนและชื่อภายในที่ยืนยันแล้วเก็บใน Browser เครื่องนี้และรวมในไฟล์ส่งออกชื่อสินค้า • ถ้า Seller SKU ว่างหรือซ้ำ ระบบใช้ Product ID + Model ID/ตัวเลือกเป็นตัวตนของแถวแทน'}</div>
                   </section>
                 )}
 
                 {activeView === 'safety' && (
                   <section data-pm-view="safety" data-pm-layout-v4 className="pm-page">
-                    <div className="pm-page-head"><div><div className="pm-eyebrow">{cloudMode ? 'Cloud Safety' : 'Local Safety'}</div><h2 className="pm-page-title">สำรองข้อมูล & ความปลอดภัย</h2><p className="pm-page-subtitle">{cloudMode ? 'Batch, Orders และ Archive เก็บใน Cloud; Duplicate history และ Source filenames อยู่ใน Browser นี้' : 'สำรอง Workspace, ตรวจพื้นที่ และสร้าง Diagnostics ใน Browser นี้'}</p></div><div className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-black ${cloudMode ? 'bg-blue-50 border-blue-200 text-blue-700' : 'bg-emerald-50 border-emerald-200 text-emerald-700'}`}><PMIcon name="shield"/> {cloudMode ? 'Cloud + Browser sidecars' : 'Local-only'}</div></div>
+                    <div className="pm-page-head"><div><div className="pm-eyebrow">{cloudMode ? 'Cloud Safety' : 'Local Safety'}</div><h2 className="pm-page-title">{isDesktop ? 'สำรองข้อมูล & ความปลอดภัย' : 'เครื่องมือ / ความปลอดภัย'}</h2><p className="pm-page-subtitle">{cloudMode ? 'Batch, Orders และ Archive เก็บใน Cloud; Duplicate history และ Source filenames อยู่ใน Browser นี้' : (isDesktop ? 'สำรอง Workspace, ตรวจพื้นที่ และสร้าง Diagnostics ในเครื่องนี้' : 'ตรวจพื้นที่และสร้าง Diagnostics ใน Browser นี้')}</p></div><div className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-black ${cloudMode ? 'bg-blue-50 border-blue-200 text-blue-700' : 'bg-emerald-50 border-emerald-200 text-emerald-700'}`}><PMIcon name="shield"/> {cloudMode ? 'Cloud + Browser sidecars' : 'Local-only'}</div></div>
 
-                    <div className="grid xl:grid-cols-2 gap-4">
-                      <div className="pm-card p-5">
+                    <div className={`grid gap-4 ${isDesktop ? 'xl:grid-cols-2' : ''}`}>
+                      {isDesktop && <div className="pm-card p-5">
                         <div className="flex items-start gap-3"><div className="pm-feature-icon"><PMIcon name="database"/></div><div className="flex-1"><div className="pm-section-kicker">Workspace Backup</div><h3 className="text-base font-black text-slate-900">ความปลอดภัย Workspace</h3><p className="text-xs font-semibold text-slate-400 mt-1 leading-5">{cloudMode ? 'ส่งออก Batch/Orders จาก Cloud พร้อมข้อมูล sidecar ที่อยู่ใน Browser นี้เป็น JSON' : 'สำรองคลังคำศัพท์, Settings และ Batch เป็น JSON ในเครื่อง ก่อนย้ายเครื่องหรือล้าง Browser'}</p></div></div>
                         <div className="flex flex-wrap gap-2 mt-5"><button data-pm-action="workspace-backup" onClick={handleWorkspaceBackup} disabled={workspaceBusy||!batchStorageReady} className="pm-primary-btn"><PMIcon name="download"/> สำรอง Workspace</button>{!cloudMode ? <label className={`pm-secondary-btn cursor-pointer ${workspaceBusy||!batchStorageReady?'opacity-50 pointer-events-none':''}`}><PMIcon name="upload"/> กู้คืน Workspace<input type="file" accept=".json,application/json" disabled={workspaceBusy||!batchStorageReady} className="hidden" onChange={handleWorkspaceRestoreFile}/></label> : <div data-pm-cloud-restore-unavailable className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">Cloud Replace Workspace ยังไม่รองรับ — ไฟล์ส่งออกจากหน้านี้กู้คืน Cloud ไม่ได้</div>}</div>
                         <label className="flex items-center gap-2 mt-3 cursor-pointer select-none text-xs font-bold text-slate-700"><input type="checkbox" checked={backupExcludeImages} onChange={e => setBackupExcludeImages(e.target.checked)} className="rounded border-slate-300 text-blue-600 focus:ring-blue-500" /><span>ไม่รวมรูปใบปะหน้า (ลดขนาดไฟล์/ซ่อนข้อมูลลูกค้า)</span></label>
@@ -5216,7 +5217,7 @@
                             </div>
                           </div>
                         )}<div className="grid grid-cols-3 gap-2 mt-3"><div className="pm-mini-stat"><span>SKU Rules</span><strong>{effectiveRestoreSkuCount}</strong>{restoreSkuConflicts.length > 0 && restoreConflictResolution?.ok && <div className="text-[10px] font-bold text-amber-700">ข้าม {restoreConflictResolution.excludedRules.length}</div>}</div><div className="pm-mini-stat"><span>Batches</span><strong>{restorePreview.summary.batches}</strong></div><div className="pm-mini-stat"><span>Orders</span><strong>{restorePreview.summary.orders}</strong></div></div><div className="flex flex-wrap items-center justify-between gap-2 mt-4 pt-3 border-t border-blue-200"><span className="text-[10px] font-bold text-red-600">{unresolvedRestoreConflictCount > 0 ? `กรุณาตัดสินใจ SKU conflict อีก ${unresolvedRestoreConflictCount} กลุ่มก่อนกด Replace Workspace` : 'Replace Workspace จะแทนข้อมูล Local ปัจจุบัน'}</span><div className="flex gap-2"><button onClick={resetRestorePreview} className="pm-ghost-btn">ยกเลิก</button><button onClick={handleConfirmWorkspaceRestore} disabled={workspaceBusy || unresolvedRestoreConflictCount > 0} className="pm-danger-btn disabled:opacity-50 disabled:cursor-not-allowed">Replace Workspace</button></div></div></div>}
-                      </div>
+                      </div>}
 
                       <div className="pm-card p-5">
                         <div className="flex items-start gap-3"><div className="pm-feature-icon"><PMIcon name="storage"/></div><div className="flex-1"><div className="pm-section-kicker">Browser Storage</div><h3 className="text-base font-black text-slate-900">Storage Health</h3><p className="text-xs font-semibold text-slate-400 mt-1">ตรวจการใช้พื้นที่แบบ Local และล้างเฉพาะภาพ Reprint ของ Archived Batch ที่เลือก</p></div></div>
@@ -5224,7 +5225,7 @@
                         <div className="flex flex-wrap gap-2 mt-4"><button onClick={refreshStorageHealth} disabled={storageHealthBusy} className="pm-secondary-btn"><PMIcon name="refresh"/> รีเฟรชพื้นที่</button>{selectedArchivedBatchIds.length>0?<button onClick={handleCleanupReprintImages} disabled={storageHealthBusy} className="pm-warning-btn">ล้างรูป Reprint ({selectedArchivedBatchIds.length})</button>:<button onClick={()=>{setBatchViewFilter('ARCHIVED');navigateView('batches');}} className="pm-ghost-btn">เลือก Archived Batch ก่อน Cleanup</button>}</div>
                       </div>
 
-                      <div className="pm-card p-5 xl:col-span-2">
+                      <div className={`pm-card p-5 ${isDesktop ? 'xl:col-span-2' : ''}`}>
                         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4"><div className="flex items-start gap-3"><div className="pm-feature-icon"><PMIcon name="activity"/></div><div><div className="pm-section-kicker">Pilot Diagnostics</div><h3 className="text-base font-black text-slate-900">Diagnostics แบบไม่รวมข้อมูลลูกค้า</h3><p className="text-xs font-semibold text-slate-400 mt-1">Export เฉพาะข้อมูล aggregate / capabilities สำหรับตรวจ Pilot และ Browser health</p></div></div><div className="flex gap-2"><button onClick={()=>handleDownloadDiagnostics('json')} className="pm-secondary-btn"><PMIcon name="download"/> JSON</button><button onClick={()=>handleDownloadDiagnostics('csv')} className="pm-secondary-btn"><PMIcon name="download"/> CSV</button></div></div>
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-5"><div className="pm-mini-stat"><span>Version</span><strong className="!text-sm">{PILOT_VERSION}</strong></div><div className="pm-mini-stat"><span>IndexedDB</span><strong className="!text-sm">{window.indexedDB?'พร้อม':'ไม่พร้อม'}</strong></div><div className="pm-mini-stat"><span>WebCrypto</span><strong className="!text-sm">{window.crypto&&window.crypto.subtle?'พร้อม':'ไม่พร้อม'}</strong></div><div className="pm-mini-stat"><span>Archived</span><strong>{archivedBatchCount}</strong></div></div>
                       </div>

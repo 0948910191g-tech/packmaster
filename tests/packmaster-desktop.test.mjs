@@ -202,8 +202,8 @@ test('GitHub regression workflow installs dependencies and prepares desktop asse
 test('desktop preparation excludes real registry baselines and explains separate web data', () => {
   const prepare = readFileSync(path.join(repo, 'desktop', 'scripts', 'prepare.mjs'), 'utf8');
   assert.doesNotMatch(prepare, /readdirSync\(path\.join\(repo, 'data'\)\)/);
-  assert.match(prepare, /Packmaster Web และ Desktop แยกเก็บกัน/);
-  assert.match(prepare, /สำรองข้อมูล Workspace \(Backup\).*กู้คืน \(Restore\)/s);
+  assert.match(prepare, /PackMaster Web และ Desktop เก็บข้อมูลแยกกัน/);
+  assert.match(prepare, /ใช้เมนูย้ายชื่อสินค้า/);
   for (const filename of ['packmaster-marketplace-registry.json', 'packmaster-registry-assignments.json']) {
     assert.equal(existsSync(path.join(repo, 'desktop', 'app', 'data', filename)), false, 'bundled baseline found: ' + filename);
   }
