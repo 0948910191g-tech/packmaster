@@ -18,8 +18,8 @@ assert.match(css, /\.pm-review-action-wrap \{ position: static;/, 'Review comple
 assert.doesNotMatch(css, /\.pm-review-action-wrap \{ position: fixed;/, 'Review action dock must not overlay content');
 assert.match(html, /ตรวจรายการ/, 'Review action must offer optional inspection for unresolved work');
 assert.match(html, /ไม่บล็อกการพิมพ์/, 'Review action must state that exceptions do not block output');
-assert.match(html, /<option value="REVIEW_QTY">Qty<\/option>/, 'Qty Exception filter must use the real exception type emitted by packmaster-exceptions.js');
-assert.match(html, /<option value="REVIEW_SKU">SKU<\/option>/, 'SKU Exception filter must use the real exception type emitted by packmaster-exceptions.js');
+assert.match(html, /value: 'REVIEW_QTY', label: 'Qty'/, 'Qty Exception filter must use the real exception type emitted by packmaster-exceptions.js');
+assert.match(html, /value: 'REVIEW_SKU', label: 'SKU'/, 'SKU Exception filter must use the real exception type emitted by packmaster-exceptions.js');
 
 // Critical scope invariant: presentation filters/modes must not decide output membership.
 assert.match(html, /selectPrintOrders\(MappedOrders, mode/, 'Output scope must derive from full MappedOrders');

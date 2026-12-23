@@ -386,7 +386,7 @@
         }
       };
       return (
-        <div ref={wrapRef} className={`pm-dd ${className}`}>
+        <div ref={wrapRef} className={`pm-dd ${open ? 'is-open' : ''} ${className}`}>
           <button ref={triggerRef} type="button" className="pm-dd-trigger" aria-label={ariaLabel} aria-haspopup="listbox" aria-expanded={open} onKeyDown={onTriggerKeyDown} onClick={() => setOpen(o => !o)}>
             <span className="truncate">{current.label}</span>
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
@@ -404,6 +404,199 @@
               })}
             </div>
           )}
+        </div>
+      );
+    };
+
+    const PMComboInput = ({
+      id,
+      value = '',
+      onChange,
+      options = [],
+      placeholder = '',
+      className = 'pm-reg-input',
+      ariaLabel,
+      ariaDescribedBy,
+      autoFocus = false,
+      disabled = false,
+      maxLength,
+      onKeyDown,
+      dataManualItemName = false
+    }) => {
+      const [open, setOpen] = useState(false);
+      const [highlightIdx, setHighlightIdx] = useState(-1);
+      const [menuStyle, setMenuStyle] = useState(null);
+      const wrapRef = useRef(null);
+      const inputRef = useRef(null);
+      const menuRef = useRef(null);
+      const optionRefs = useRef([]);
+
+      const trimmedQuery = String(value || '').trim().toLocaleLowerCase();
+      const filteredOptions = useMemo(() => {
+        const list = Array.isArray(options)
+          ? Array.from(new Set(options.map(v => String(v || '').trim()).filter(Boolean)))
+          : [];
+        if (!trimmedQuery) return list;
+        const exact = list.some(opt => opt.toLocaleLowerCase() === trimmedQuery);
+        if (exact) return list;
+        return list.filter(opt => opt.toLocaleLowerCase().includes(trimmedQuery));
+      }, [options, trimmedQuery]);
+
+      const isMenuOpen = open && filteredOptions.length > 0;
+
+      const updateMenuPosition = useCallback(() => {
+        const el = inputRef.current;
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        const spaceBelow = window.innerHeight - rect.bottom - 12;
+        const spaceAbove = rect.top - 12;
+        const openAbove = spaceBelow < 220 && spaceAbove > spaceBelow;
+        const maxH = Math.max(120, Math.min(248, openAbove ? spaceAbove - 6 : spaceBelow - 6));
+        const width = Math.max(rect.width, 220);
+        const left = Math.min(rect.left, Math.max(12, window.innerWidth - width - 12));
+        setMenuStyle(openAbove
+          ? { left: `${left}px`, bottom: `${window.innerHeight - rect.top + 6}px`, width: `${width}px`, maxHeight: `${maxH}px` }
+          : { left: `${left}px`, top: `${rect.bottom + 6}px`, width: `${width}px`, maxHeight: `${maxH}px` }
+        );
+      }, []);
+
+      useEffect(() => {
+        if (!isMenuOpen) return undefined;
+        updateMenuPosition();
+        const onDocMouseDown = (e) => {
+          if (wrapRef.current && wrapRef.current.contains(e.target)) return;
+          if (menuRef.current && menuRef.current.contains(e.target)) return;
+          setOpen(false);
+        };
+        const onScrollOrResize = (e) => {
+          if (menuRef.current && e.target && menuRef.current.contains(e.target)) return;
+          setOpen(false);
+        };
+        const onDocKeyDown = (e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            setOpen(false);
+            setHighlightIdx(-1);
+          }
+        };
+        document.addEventListener('mousedown', onDocMouseDown);
+        document.addEventListener('keydown', onDocKeyDown, true);
+        window.addEventListener('resize', onScrollOrResize);
+        window.addEventListener('scroll', onScrollOrResize, true);
+        return () => {
+          document.removeEventListener('mousedown', onDocMouseDown);
+          document.removeEventListener('keydown', onDocKeyDown, true);
+          window.removeEventListener('resize', onScrollOrResize);
+          window.removeEventListener('scroll', onScrollOrResize, true);
+        };
+      }, [isMenuOpen, updateMenuPosition]);
+
+      useEffect(() => {
+        if (isMenuOpen && highlightIdx >= 0) {
+          optionRefs.current[highlightIdx]?.scrollIntoView({ block: 'nearest' });
+        }
+      }, [isMenuOpen, highlightIdx]);
+
+      const pickOption = (opt) => {
+        onChange(opt);
+        setOpen(false);
+        setHighlightIdx(-1);
+        inputRef.current?.focus();
+      };
+
+      const handleInputKeyDown = (e) => {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          if (!open) { setOpen(true); setHighlightIdx(0); }
+          else if (filteredOptions.length > 0) setHighlightIdx(idx => (idx + 1) % filteredOptions.length);
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (!open) { setOpen(true); setHighlightIdx(Math.max(0, filteredOptions.length - 1)); }
+          else if (filteredOptions.length > 0) setHighlightIdx(idx => (idx - 1 + filteredOptions.length) % filteredOptions.length);
+          return;
+        }
+        if (e.key === 'Escape' && open) {
+          e.preventDefault();
+          setOpen(false);
+          setHighlightIdx(-1);
+          return;
+        }
+        if (e.key === 'Enter' && open && highlightIdx >= 0 && filteredOptions[highlightIdx]) {
+          e.preventDefault();
+          pickOption(filteredOptions[highlightIdx]);
+          return;
+        }
+        if (onKeyDown) onKeyDown(e);
+      };
+
+      const comboMenu = (isMenuOpen && menuStyle) ? (
+        <div ref={menuRef} role="listbox" className="pm-combo-menu" style={menuStyle}>
+          {filteredOptions.map((opt, idx) => {
+            const isSelected = String(opt) === String(value);
+            const isHighlighted = idx === highlightIdx;
+            return (
+              <button
+                key={opt}
+                ref={el => { optionRefs.current[idx] = el; }}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                className={`pm-combo-option ${isSelected ? 'is-selected' : ''} ${isHighlighted ? 'is-highlighted' : ''}`}
+                onMouseDown={(e) => { e.preventDefault(); pickOption(opt); }}
+              >
+                <span className="truncate">{opt}</span>
+                {isSelected && <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>}
+              </button>
+            );
+          })}
+        </div>
+      ) : null;
+
+      return (
+        <div ref={wrapRef} className="pm-combo">
+          <input
+            ref={inputRef}
+            id={id}
+            type="text"
+            role="combobox"
+            aria-expanded={isMenuOpen}
+            aria-autocomplete="list"
+            autoComplete="off"
+            autoFocus={autoFocus}
+            disabled={disabled}
+            maxLength={maxLength}
+            aria-label={ariaLabel}
+            aria-describedby={ariaDescribedBy}
+            data-pm-manual-item-name={dataManualItemName ? '' : undefined}
+            placeholder={placeholder}
+            value={value}
+            className={`${className} !pr-8`}
+            onClick={() => { if (!disabled && filteredOptions.length > 0) setOpen(true); }}
+            onChange={(e) => { onChange(e.target.value); setHighlightIdx(-1); if (!disabled) setOpen(true); }}
+            onKeyDown={handleInputKeyDown}
+          />
+          {options.length > 0 && (
+            <button
+              type="button"
+              tabIndex={-1}
+              disabled={disabled}
+              aria-label="เลือกจากรายการชื่อที่มีอยู่"
+              aria-expanded={isMenuOpen}
+              className="pm-combo-chevron"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                if (disabled) return;
+                setOpen(prev => !prev);
+                inputRef.current?.focus();
+              }}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+          )}
+          {comboMenu && (typeof ReactDOM !== 'undefined' && ReactDOM.createPortal ? ReactDOM.createPortal(comboMenu, document.body) : comboMenu)}
         </div>
       );
     };
@@ -434,18 +627,19 @@
             if (!e || e.type === 'keydown' || !el.contains(e.target)) el.removeAttribute('open');
           });
         };
-        const onDocClick = (e) => {
+        const onDocMouseDown = (e) => closeDetails(e);
+        const onMenuActionClick = (e) => {
           const actionTarget = e.target?.closest?.('.pm-menu-pop button, .pm-menu-pop a');
           if (actionTarget) {
             const parent = actionTarget.closest('details.pm-menu-details[open]');
             if (parent) requestAnimationFrame(() => parent.removeAttribute('open'));
           }
-          closeDetails(e);
         };
         const onKey = (e) => { if (e.key === 'Escape') closeDetails(e); };
-        document.addEventListener('mousedown', onDocClick);
+        document.addEventListener('mousedown', onDocMouseDown);
+        document.addEventListener('click', onMenuActionClick);
         document.addEventListener('keydown', onKey);
-        return () => { document.removeEventListener('mousedown', onDocClick); document.removeEventListener('keydown', onKey); };
+        return () => { document.removeEventListener('mousedown', onDocMouseDown); document.removeEventListener('click', onMenuActionClick); document.removeEventListener('keydown', onKey); };
       }, []);
       const cloudMode = Boolean(cloud?.cloudBatchApi && typeof cloud.getDocument === 'function' && typeof cloud.saveDocument === 'function');
       const crossTabApi = window.PackMasterCrossTab;
@@ -556,11 +750,12 @@
         };
         const onKeyDown = event => {
           if (event.key === 'Escape') {
+            if (document.querySelector('.pm-combo-menu, [data-pm-inapp-confirm]')) return;
             event.preventDefault();
             setQuickMapState({ open: false, row: null, keyword: '', shortName: '' });
             return;
           }
-          if (event.key !== 'Tab') return;
+          if (event.key !== 'Tab' || document.querySelector('[data-pm-inapp-confirm]')) return;
           const items = focusable();
           if (!items.length) {
             event.preventDefault();
@@ -668,6 +863,7 @@
       const [marketplaceRegistryPage, setMarketplaceRegistryPage] = useState(1);
       const [localProductSearch, setLocalProductSearch] = useState('');
       const [localProductPlatform, setLocalProductPlatform] = useState('ALL');
+      const [localProductBrand, setLocalProductBrand] = useState('ALL');
       const [localProductDrafts, setLocalProductDrafts] = useState({});
       const [nameHistory, setNameHistory] = useState(() => nameHistoryApi ? nameHistoryApi.loadHistory(window.localStorage) : []);
       const [nameHistoryFilter, setNameHistoryFilter] = useState('all');
@@ -683,6 +879,18 @@
           return null;
         });
       };
+      useEffect(() => {
+        if (!confirmModal) return undefined;
+        const onKeyDown = (event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            closeConfirmModal(false);
+          }
+        };
+        document.addEventListener('keydown', onKeyDown, true);
+        return () => document.removeEventListener('keydown', onKeyDown, true);
+      }, [confirmModal]);
       const recordNameHistory = (event) => {
         if (!nameHistoryApi || cloudMode) return;
         try {
@@ -2016,11 +2224,12 @@
         )).filter(element => element.getClientRects().length > 0);
         const onKeyDown = event => {
           if (event.key === 'Escape') {
+            if (document.querySelector('.pm-combo-menu, [data-pm-inapp-confirm]')) return;
             event.preventDefault();
             manualCloseRef.current?.();
             return;
           }
-          if (event.key !== 'Tab') return;
+          if (event.key !== 'Tab' || document.querySelector('[data-pm-inapp-confirm]')) return;
           const items = focusable();
           if (!items.length) {
             event.preventDefault();
@@ -2246,6 +2455,16 @@
           });
         }
         await persistRegistryAssignmentEvidence(platform, saveEvidence, draft);
+        if (typeof setRegistryNameDrafts === 'function') {
+          const productId = String(row.productId || row.itemId || '').trim();
+          const draftKey = [platform, productId, row.modelId || '', row.variantName || ''].join(':');
+          setRegistryNameDrafts(prev => {
+            if (!Object.prototype.hasOwnProperty.call(prev, draftKey)) return prev;
+            const next = { ...prev };
+            delete next[draftKey];
+            return next;
+          });
+        }
         if (typeof recordNameHistory === 'function') {
           recordNameHistory({
             action: savedNames.length > 0 ? 'edit_local' : 'add_local',
@@ -4987,7 +5206,7 @@
                       </div>
                       <div>
                         <label htmlFor={`pm-manual-name-${entry.uid}`} className="pm-label">ชื่อภายใน (เว้นว่างได้)</label>
-                        <input id={`pm-manual-name-${entry.uid}`} data-pm-manual-item-name list="pm-manual-item-name-options" autoComplete="off" value={entry.shortName} onChange={(e)=>updateManualRow(entry.uid, 'shortName', e.target.value)} aria-describedby={entry.shortName.trim() && !manualRegistryNames.has(entry.shortName.trim()) ? `pm-manual-name-warning-${entry.uid}` : undefined} placeholder="ชื่อภายในที่ตรวจสอบแล้ว" className="pm-input" />
+                        <PMComboInput id={`pm-manual-name-${entry.uid}`} dataManualItemName options={[...manualRegistryNames]} value={entry.shortName} onChange={(val)=>updateManualRow(entry.uid, 'shortName', val)} ariaDescribedBy={entry.shortName.trim() && !manualRegistryNames.has(entry.shortName.trim()) ? `pm-manual-name-warning-${entry.uid}` : undefined} placeholder="ชื่อภายในที่ตรวจสอบแล้ว" className="pm-input" />
                         {entry.shortName.trim() && !manualRegistryNames.has(entry.shortName.trim()) && <p id={`pm-manual-name-warning-${entry.uid}`} data-pm-manual-item-name-warning className="mt-1 text-[10px] font-bold text-amber-700">ยังไม่มีชื่อนี้ในทะเบียนชื่อภายใน — ใช้ได้ แต่มีผลกับ Order นี้เท่านั้น</p>}
                       </div>
                       <button type="button" onClick={()=>removeManualRow(entry.uid)} disabled={manualItemsState.rows.length <= 1 || manualItemsState.saving} className="pm-secondary-btn !py-2 !px-3" aria-label={`ลบรายการที่ ${rowIndex + 1}`}>ลบ</button>
@@ -5007,19 +5226,6 @@
                 <div className="mt-4 flex justify-end gap-2">
                   <button type="button" onClick={closeManualItems} disabled={manualItemsState.saving} className="pm-secondary-btn !py-2 !px-4">ยกเลิก</button>
                   <button type="button" data-pm-manual-items-save onClick={handleSaveManualItems} disabled={manualItemsState.saving} aria-busy={manualItemsState.saving || undefined} className="pm-primary-btn !py-2 !px-4">{manualItemsState.saving ? 'กำลังบันทึก…' : 'บันทึกรายการและยืนยัน'}</button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {confirmModal && (
-            <div data-pm-inapp-confirm className="pm-quick-map-backdrop no-print" role="dialog" aria-modal="true" aria-labelledby="pm-confirm-title">
-              <div className="pm-quick-map-panel !max-w-md !w-[min(440px,92vw)]">
-                <h3 id="pm-confirm-title" className="text-base font-black text-[#25234a]">{confirmModal.title}</h3>
-                <p className="mt-2 text-xs font-semibold text-[#5d5a7a] whitespace-pre-line leading-5 break-words">{confirmModal.message}</p>
-                <div className="mt-5 flex justify-end gap-2">
-                  <button type="button" className="pm-ghost-btn" onClick={() => closeConfirmModal(false)}>ยกเลิก</button>
-                  <button type="button" className={confirmModal.tone === 'danger' ? 'pm-danger-btn !font-extrabold' : 'pm-primary-btn'} onClick={() => closeConfirmModal(true)}>{confirmModal.confirmLabel}</button>
                 </div>
               </div>
             </div>
@@ -5161,25 +5367,24 @@
                         const blockedByExistingMatch = Boolean(activeMatch && (activeMatch.status === 'matched' || (activeMatch.status === 'ambiguous' && !hasBrandNewSku)));
                         const blockedByRegistry = Boolean(activeEvidence && activeEvidence.status !== 'not_found');
                         const localSaveDisabledReason = blockedByExistingMatch
-                          ? 'รายการนี้มีการผูกหรือชื่อขัดแย้งอยู่แล้ว — เลือกชื่อที่ถูกด้านบนหรือปลดการผูกก่อน'
+                          ? 'มีชื่อผูกไว้แล้ว — เลือกชื่อด้านบนหรือปลดการผูกก่อน'
                           : blockedByRegistry
-                          ? 'รายการนี้ตรงกับแถวในทะเบียนเดิมแล้ว — ใช้ “ผูกกับแถวทะเบียนเดิม (ขั้นสูง)” ด้านล่าง'
+                          ? 'ตรงกับแถวในทะเบียนเดิมแล้ว — ใช้ “ผูกกับแถวทะเบียนเดิม” ด้านล่าง'
                           : quickMapState.selectedRegistryRowKey
-                          ? 'หากต้องการบันทึกแยกอิสระ ให้ล้างแถวทะเบียนที่เลือกไว้ด้านล่างก่อน'
+                          ? 'ล้างแถวทะเบียนที่เลือกไว้ด้านล่างก่อนบันทึกแยก 1:1'
                           : '';
                         const canSaveLocal = !cloudMode && Boolean(quickMapState.shortName.trim()) && !localSaveDisabledReason && !registryAssignmentsError && registryAssignmentsLoaded && !marketplaceRegistryBusy && !workspaceBusy;
+                        const internalNameChoices = [...new Set([...(registryAssignments?.entries || []).map(entry => entry.shortName), ...(marketplaceRegistry?.localProducts || []).map(product => product.shortName)].filter(Boolean))];
                         return (
                           <div className="pt-2 border-t border-[#eeeaf9]">
                             <label htmlFor="pm-quick-map-internal-name" className="pm-label">ชื่อแพ็ก / ผลลัพธ์ที่จะพิมพ์บนใบปะหน้า</label>
-                            <input id="pm-quick-map-internal-name" autoFocus list="pm-internal-name-options" value={quickMapState.shortName} onChange={(e)=>setQuickMapState(prev=>({ ...prev, shortName:e.target.value, chooserFilledShortName:false }))} placeholder="เช่น Hoya 5 ห่อ" className="pm-input text-base font-black" />
+                            <PMComboInput id="pm-quick-map-internal-name" autoFocus options={internalNameChoices} value={quickMapState.shortName} onChange={(val)=>setQuickMapState(prev=>({ ...prev, shortName:val, chooserFilledShortName:false }))} placeholder="เช่น Hoya 5 ห่อ" className="pm-input text-base font-black" />
                             <div className="mt-2.5 grid sm:grid-cols-2 gap-2">
                               {!cloudMode && <button type="button" data-pm-save-local-primary className="pm-primary-btn w-full justify-center" onClick={handleCreateLocalProduct} disabled={!canSaveLocal}>บันทึกใช้ซ้ำ (ตะกร้านี้เท่านั้น)</button>}
                               <button type="button" className={`${cloudMode ? 'pm-primary-btn sm:col-span-2' : 'pm-secondary-btn'} w-full justify-center`} onClick={handleApplyQuickOrderName} disabled={!quickMapState.shortName.trim()}>แก้เฉพาะใบนี้ใบเดียว</button>
                             </div>
-                            {!cloudMode && (
-                              <p className={`mt-2 text-[11px] font-semibold leading-5 ${localSaveDisabledReason ? 'text-amber-800' : 'text-[#5d5a7a]'}`}>
-                                {localSaveDisabledReason || 'เลือกหรือพิมพ์ชื่อแพ็กปลายทาง แล้วกด “บันทึกใช้ซ้ำ (ตะกร้านี้เท่านั้น)” เพื่อใช้กับตะกร้านี้โดยไม่กระทบตะกร้าอื่น'}
-                              </p>
+                            {!cloudMode && localSaveDisabledReason && (
+                              <p className="mt-2 text-[11.5px] font-semibold leading-5 text-amber-800">{localSaveDisabledReason}</p>
                             )}
                           </div>
                         );
@@ -5293,6 +5498,19 @@
 
                     <div className="pt-2 flex flex-col sm:flex-row sm:justify-between gap-2"><button onClick={() => { setQuickMapState({ open:false, row:null, keyword:'', shortName:'' }); setActiveView('marketplace-registry'); }} className="pm-secondary-btn">เปิดหน้าชื่อสินค้า</button><button onClick={()=>setQuickMapState({ open:false, row:null, keyword:'', shortName:'' })} className="pm-ghost-btn">ปิดหน้าต่าง</button></div>
                   </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {confirmModal && (
+            <div data-pm-inapp-confirm className="pm-quick-map-backdrop z-[10060] no-print" style={{ zIndex: 10060 }} role="dialog" aria-modal="true" aria-labelledby="pm-confirm-title">
+              <div className="pm-quick-map-panel !max-w-md !w-[min(440px,92vw)]">
+                <h3 id="pm-confirm-title" className="text-base font-black text-[#25234a]">{confirmModal.title}</h3>
+                <p className="mt-2 text-xs font-semibold text-[#5d5a7a] whitespace-pre-line leading-5 break-words">{confirmModal.message}</p>
+                <div className="mt-5 flex justify-end gap-2">
+                  <button type="button" className="pm-ghost-btn" onClick={() => closeConfirmModal(false)}>ยกเลิก</button>
+                  <button type="button" className={confirmModal.tone === 'danger' ? 'pm-danger-btn !font-extrabold' : 'pm-primary-btn'} onClick={() => closeConfirmModal(true)}>{confirmModal.confirmLabel}</button>
                 </div>
               </div>
             </div>
@@ -5414,77 +5632,97 @@
                       </div>
                     </div>
 
-                    <div className="pm-summary-strip">
-                      <div className="pm-summary-item"><span className="pm-summary-label">งานที่เปิดอยู่</span><span className="pm-summary-num">{batchDashboard.batchCount}</span></div>
-                      <span className="pm-summary-divider" aria-hidden="true"></span>
-                      <div className="pm-summary-item"><span className="pm-summary-label">พร้อมพิมพ์</span><span className="pm-summary-num is-green">{batchDashboard.ready.toLocaleString()}</span></div>
-                      <span className="pm-summary-divider" aria-hidden="true"></span>
-                      <div className="pm-summary-item"><span className="pm-summary-label">รอตรวจ</span><span className="pm-summary-num is-amber">{batchDashboard.review.toLocaleString()}</span></div>
-                    </div>
-
-                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                      <div className="pm-tab-bar" role="tablist" aria-label="สถานะงานแพ็ก">
-                        {[['ACTIVE','กำลังใช้งาน'],['ARCHIVED','เก็บเข้าคลัง'],['ALL','ทั้งหมด']].map(([id,label]) => (
-                          <button key={id} type="button" role="tab" aria-selected={batchViewFilter === id} onClick={() => { setBatchViewFilter(id); setSelectedArchivedBatchIds([]); }} className={`pm-tab-btn ${batchViewFilter === id ? 'active' : ''}`}>{label}{id === 'ARCHIVED' ? ` (${archivedBatchCount})` : ''}</button>
-                        ))}
+                    <div className="pm-kpi-grid">
+                      <div className="pm-kpi-card">
+                        <div className="pm-kpi-top"><span className="pm-kpi-label">งานที่เปิดอยู่</span><span className="pm-kpi-dot" aria-hidden="true"></span></div>
+                        <div className="pm-kpi-num">{batchDashboard.batchCount}</div>
+                        <div className="pm-kpi-hint">รอบงานที่กำลังดำเนินการ</div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        {!batchStorageReady && !batchLoading && <span className="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-3 py-1.5">Browser storage ยังไม่พร้อม</span>}
-                        {batchViewFilter === 'ARCHIVED' && selectedArchivedBatchIds.length > 0 && <button onClick={handleDeleteSelectedArchived} className="pm-danger-btn text-xs">ลบที่เลือก ({selectedArchivedBatchIds.length})</button>}
+                      <div className="pm-kpi-card">
+                        <div className="pm-kpi-top"><span className="pm-kpi-label">พร้อมพิมพ์</span><span className="pm-kpi-dot is-green" aria-hidden="true"></span></div>
+                        <div className="pm-kpi-num is-green">{batchDashboard.ready.toLocaleString()}</div>
+                        <div className="pm-kpi-hint">จับคู่ชื่อสินค้าแล้ว พร้อมส่งพิมพ์</div>
+                      </div>
+                      <div className="pm-kpi-card">
+                        <div className="pm-kpi-top"><span className="pm-kpi-label">รอตรวจ</span><span className="pm-kpi-dot is-amber" aria-hidden="true"></span></div>
+                        <div className="pm-kpi-num is-amber">{batchDashboard.review.toLocaleString()}</div>
+                        <div className="pm-kpi-hint">รายการที่ยังไม่ได้ตั้งชื่อหรือรอเช็ก</div>
                       </div>
                     </div>
 
-                    {batchLoading ? (
-                      <PMEmptyState icon="loader" title="กำลังโหลด Batch ในเครื่อง" body="กำลังอ่านงาน Local จาก Browser" />
-                    ) : batches.length === 0 ? (
-                      <PMEmptyState icon="box" title="ยังไม่มี Batch" body="สร้างรอบงานแรก แล้วอัปโหลด Shopee / TikTok PDF ได้เลย" action={<button onClick={handleCreateBatch} className="pm-primary-btn">เริ่มงานแพ็กแรก</button>} />
-                    ) : visibleBatches.length === 0 ? (
-                      <PMEmptyState icon="archive" title="ไม่มี Batch ในมุมมองนี้" body="ลองเปลี่ยนตัวกรองด้านบน" />
-                    ) : (
-                      <div className="space-y-3">
-                        {visibleBatches.map((batch) => {
-                          const statusUi = getBatchStatusUi(getEffectiveBatchStatus(batch));
-                          const total = Number(batch.totalOrders) || 0;
-                          const ready = Number(batch.readyCount) || 0;
-                          const review = Math.max(0, (Number(batch.totalOrders) || 0) - (Number(batch.readyCount) || 0));
-                          const progress = total > 0 ? Math.min(100, Math.round((ready / total) * 100)) : 0;
-                          const archived = Boolean(getBatchArchivedAt(batch));
-                          return (
-                            <article key={batch.id} className="pm-card pm-batch-row">
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-2.5 flex-wrap">
-                                  <h3 className="text-[16px] font-extrabold text-slate-900 truncate">{batch.name}</h3>
-                                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${statusUi.className}`}><span className="pm-status-dot" style={{background:statusUi.dot}} aria-hidden="true"></span>{statusUi.label}</span>
-                                </div>
-                                <div className="text-[12px] font-medium text-slate-500 mt-1 flex items-center gap-2 flex-wrap" data-pm-batch-source-files title={batchSourceSummaries[batch.id]?.label || 'กำลังอ่านไฟล์...'}>
-                                  <span>อัปเดต {formatBatchUpdated(batch.updatedAt)}</span>
-                                  <span>·</span>
-                                  <span className="truncate max-w-[260px]">{batchSourceSummaries[batch.id]?.label || 'กำลังอ่านไฟล์...'}</span>
-                                </div>
-                              </div>
-                              <div data-pm-batch-progress className="min-w-0">
-                                <div className="pm-bar"><div className={`pm-bar-fill ${total > 0 && review === 0 && ready === total ? 'pm-bar-done' : ''}`} style={{width:`${progress}%`}}></div></div>
-                                <div className="pm-bar-text flex items-center gap-3">
-                                  <span className="text-[#157a50] font-semibold">{ready.toLocaleString()} พร้อม</span>
-                                  <span className={review > 0 ? 'text-[#8a5300] font-semibold' : ''}>{review.toLocaleString()} ต้องตรวจ</span>
-                                  <span className="ml-auto opacity-75">{total.toLocaleString()} ใบ</span>
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-2 justify-end">
-                                {archived && <label className="flex items-center gap-1.5 px-2 text-[11px] font-semibold text-slate-500"><input type="checkbox" checked={selectedArchivedBatchIds.includes(batch.id)} onChange={() => toggleArchivedSelection(batch.id)} /> เลือก</label>}
-                                <button onClick={() => handleOpenBatch(batch)} className="pm-secondary-btn !min-h-[36px] !px-4 !text-[12px]">เปิดงาน</button>
-                                <details className="pm-menu-details">
-                                  <summary className="pm-menu-icon-btn" aria-label="เมนูงานแพ็ก">•••</summary>
-                                  <div className="pm-menu-pop">
-                                    {archived ? <button type="button" onClick={() => handleRestoreArchivedBatch(batch)}>นำกลับ</button> : <button type="button" onClick={() => handleArchiveBatch(batch)}>เก็บเข้าคลัง</button>}
+                    <div className="pm-batch-panel">
+                      <div className="pm-batch-panel-head">
+                        <div className="pm-tab-bar" role="tablist" aria-label="สถานะงานแพ็ก">
+                          {[['ACTIVE','กำลังใช้งาน'],['ARCHIVED','เก็บเข้าคลัง'],['ALL','ทั้งหมด']].map(([id,label]) => (
+                            <button key={id} type="button" role="tab" aria-selected={batchViewFilter === id} onClick={() => { setBatchViewFilter(id); setSelectedArchivedBatchIds([]); }} className={`pm-tab-btn ${batchViewFilter === id ? 'active' : ''}`}>{label}{id === 'ARCHIVED' ? ` (${archivedBatchCount})` : ''}</button>
+                          ))}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {!batchStorageReady && !batchLoading && <span className="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-3 py-1.5">Browser storage ยังไม่พร้อม</span>}
+                          {batchViewFilter === 'ARCHIVED' && selectedArchivedBatchIds.length > 0 && <button onClick={handleDeleteSelectedArchived} className="pm-danger-btn text-xs">ลบที่เลือก ({selectedArchivedBatchIds.length})</button>}
+                        </div>
+                      </div>
+
+                      {batchLoading ? (
+                        <div className="p-6"><PMEmptyState icon="loader" title="กำลังโหลด Batch ในเครื่อง" body="กำลังอ่านงาน Local จาก Browser" /></div>
+                      ) : batches.length === 0 ? (
+                        <div className="p-6"><PMEmptyState icon="box" title="ยังไม่มี Batch" body="สร้างรอบงานแรก แล้วอัปโหลด Shopee / TikTok PDF ได้เลย" action={<button onClick={handleCreateBatch} className="pm-primary-btn">เริ่มงานแพ็กแรก</button>} /></div>
+                      ) : visibleBatches.length === 0 ? (
+                        <div className="p-6"><PMEmptyState icon="archive" title="ไม่มี Batch ในมุมมองนี้" body="ลองเปลี่ยนตัวกรองด้านบน" /></div>
+                      ) : (
+                        <div>
+                          <div className="pm-batch-col-head" aria-hidden="true">
+                            <span>ชื่องานและไฟล์ต้นฉบับ</span>
+                            <span>สถานะ</span>
+                            <span>ความคืบหน้า</span>
+                            <span>จัดการ</span>
+                          </div>
+                          <div>
+                            {visibleBatches.map((batch) => {
+                              const statusUi = getBatchStatusUi(getEffectiveBatchStatus(batch));
+                              const total = Number(batch.totalOrders) || 0;
+                              const ready = Number(batch.readyCount) || 0;
+                              const review = Math.max(0, (Number(batch.totalOrders) || 0) - (Number(batch.readyCount) || 0));
+                              const progress = total > 0 ? Math.min(100, Math.round((ready / total) * 100)) : 0;
+                              const archived = Boolean(getBatchArchivedAt(batch));
+                              return (
+                                <article key={batch.id} className="pm-batch-row">
+                                  <div className="min-w-0">
+                                    <h3 className="text-[15.5px] font-extrabold text-[#161526] truncate">{batch.name}</h3>
+                                    <div className="text-[12.5px] font-medium text-[#54516c] mt-1 flex items-center gap-2 flex-wrap" data-pm-batch-source-files title={batchSourceSummaries[batch.id]?.label || 'กำลังอ่านไฟล์...'}>
+                                      <span>อัปเดต {formatBatchUpdated(batch.updatedAt)}</span>
+                                      <span>·</span>
+                                      <span className="truncate max-w-[320px]">{batchSourceSummaries[batch.id]?.label || 'กำลังอ่านไฟล์...'}</span>
+                                    </div>
                                   </div>
-                                </details>
-                              </div>
-                            </article>
-                          );
-                        })}
-                      </div>
-                    )}
+                                  <div>
+                                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11.5px] font-bold ${statusUi.className}`}><span className="pm-status-dot" style={{background:statusUi.dot}} aria-hidden="true"></span>{statusUi.label}</span>
+                                  </div>
+                                  <div data-pm-batch-progress className="min-w-0">
+                                    <div className="pm-bar"><div className={`pm-bar-fill ${total > 0 && review === 0 && ready === total ? 'pm-bar-done' : ''}`} style={{width:`${progress}%`}}></div></div>
+                                    <div className="pm-bar-text flex items-center gap-3">
+                                      <span className="text-[#13734a] font-semibold">{ready.toLocaleString()} พร้อม</span>
+                                      <span className={review > 0 ? 'text-[#8a5300] font-semibold' : ''}>{review.toLocaleString()} ต้องตรวจ</span>
+                                      <span className="ml-auto opacity-80">{total.toLocaleString()} ใบ</span>
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2 justify-end">
+                                    {archived && <label className="flex items-center gap-1.5 px-2 text-[11px] font-semibold text-slate-500"><input type="checkbox" checked={selectedArchivedBatchIds.includes(batch.id)} onChange={() => toggleArchivedSelection(batch.id)} /> เลือก</label>}
+                                    <button onClick={() => handleOpenBatch(batch)} className="pm-secondary-btn !min-h-[36px] !px-4 !text-[12.5px]">เปิดงาน</button>
+                                    <details className="pm-menu-details">
+                                      <summary className="pm-menu-icon-btn" aria-label="เมนูงานแพ็ก">•••</summary>
+                                      <div className="pm-menu-pop">
+                                        {archived ? <button type="button" onClick={() => handleRestoreArchivedBatch(batch)}>นำกลับ</button> : <button type="button" onClick={() => handleArchiveBatch(batch)}>เก็บเข้าคลัง</button>}
+                                      </div>
+                                    </details>
+                                  </div>
+                                </article>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   </section>
                 )}
 
@@ -5516,21 +5754,19 @@
                       <PMEmptyState icon="box" title="เลือก Batch ก่อนอัปโหลด" body="PackMaster จะไม่สร้างงานซ่อนให้เอง เพื่อให้ไฟล์ทุกชุดอยู่ในรอบงานที่ถูกต้อง" action={<div className="flex gap-2 justify-center"><button onClick={handleCreateBatch} className="pm-primary-btn">เริ่มงานแพ็กใหม่</button><button onClick={() => navigateView('batches')} className="pm-secondary-btn">ดู Batch ทั้งหมด</button></div>} />
                     ) : (
                       <div className="pm-upload-hero space-y-4">
-                        <div className="pm-card p-6 md:p-8">
-                          <div className={`pm-upload-zone ${loadingStatus.active ? 'pm-upload-zone-active' : ''}`} onDragOver={event => { event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'; }} onDrop={event => { event.preventDefault(); if (loadingStatus.active) { setUploadError('กำลังประมวลผลไฟล์อยู่ กรุณารอให้เสร็จก่อน'); return; } const files = Array.from(event.dataTransfer?.files || []); if (files.length) handleFileUpload({ target: { files, value: '' } }); }}>
-                            {loadingStatus.active ? (
-                              <div className="text-center py-10"><div className="pm-spinner mx-auto mb-4"></div><h3 className="text-lg font-extrabold text-[#25234a]">กำลังประมวลผล PDF</h3><p className="text-sm font-medium text-[#5d5a7a] mt-2">อ่านหน้าที่ {loadingStatus.current} จาก {loadingStatus.total || '...'}</p>{loadingStatus.total > 0 && <div className="max-w-sm mx-auto mt-4 h-2 bg-white/80 rounded-full overflow-hidden"><div className="h-full bg-[#5b4bd6] rounded-full transition-all" style={{width:`${Math.min(100,(loadingStatus.current/loadingStatus.total)*100)}%`}}></div></div>}</div>
-                            ) : (
-                              <div className="text-center py-10 px-4">
-                                <div className="pm-upload-icon w-16 h-16 flex items-center justify-center mx-auto mb-5"><PMIcon name="upload" className="w-7 h-7" /></div>
-                                <h3 className="text-[20px] font-extrabold text-[#25234a]">ลากและวางไฟล์ PDF ที่นี่</h3>
-                                <p className="text-[13px] font-medium text-[#5d5a7a] mt-2 mb-6">รองรับไฟล์ Shopee / TikTok • เลือกเพิ่มหลายไฟล์พร้อมกันได้</p>
-                                <label data-pm-action="upload-pdf" className="pm-primary-btn inline-flex cursor-pointer !min-h-[44px] !px-7"><PMIcon name="file" /> เลือกไฟล์ PDF<input type="file" accept=".pdf" multiple className="hidden" onChange={handleFileUpload} /></label>
-                                {uploadError && <div className="mt-4 inline-flex px-4 py-2 rounded-full bg-red-50 border border-red-200 text-red-700 text-xs font-bold">{uploadError}</div>}
-                                <p className="text-[11px] font-medium text-[#7c7899] mt-5">{cloudMode ? 'สูงสุดรวม 150 ใบต่อ Batch' : 'รองรับสูงสุด 1,000 ใบต่อ Batch'} • ป้องกันใบซ้ำอัตโนมัติ</p>
-                              </div>
-                            )}
-                          </div>
+                        <div className={`pm-upload-zone ${loadingStatus.active ? 'pm-upload-zone-active' : ''}`} onDragOver={event => { event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'; }} onDrop={event => { event.preventDefault(); if (loadingStatus.active) { setUploadError('กำลังประมวลผลไฟล์อยู่ กรุณารอให้เสร็จก่อน'); return; } const files = Array.from(event.dataTransfer?.files || []); if (files.length) handleFileUpload({ target: { files, value: '' } }); }}>
+                          {loadingStatus.active ? (
+                            <div className="text-center py-12"><div className="pm-spinner mx-auto mb-4"></div><h3 className="text-lg font-extrabold text-[#1e1b40]">กำลังประมวลผล PDF</h3><p className="text-sm font-medium text-[#4e4a6d] mt-2">อ่านหน้าที่ {loadingStatus.current} จาก {loadingStatus.total || '...'}</p>{loadingStatus.total > 0 && <div className="max-w-sm mx-auto mt-4 h-2 bg-[#ebe7fa] rounded-full overflow-hidden"><div className="h-full bg-[#5b4bd6] rounded-full transition-all" style={{width:`${Math.min(100,(loadingStatus.current/loadingStatus.total)*100)}%`}}></div></div>}</div>
+                          ) : (
+                            <div className="text-center py-12 px-4">
+                              <div className="pm-upload-icon w-16 h-16 flex items-center justify-center mx-auto mb-5"><PMIcon name="upload" className="w-7 h-7" /></div>
+                              <h3 className="text-[20px] font-extrabold text-[#1e1b40]">ลากและวางไฟล์ PDF ที่นี่</h3>
+                              <p className="text-[13.5px] font-medium text-[#4e4a6d] mt-2 mb-6">รองรับไฟล์ Shopee / TikTok • เลือกเพิ่มหลายไฟล์พร้อมกันได้</p>
+                              <label data-pm-action="upload-pdf" className="pm-primary-btn inline-flex cursor-pointer !min-h-[44px] !px-7"><PMIcon name="file" /> เลือกไฟล์ PDF<input type="file" accept=".pdf" multiple className="hidden" onChange={handleFileUpload} /></label>
+                              {uploadError && <div className="mt-4 inline-flex px-4 py-2 rounded-full bg-red-50 border border-red-200 text-red-700 text-xs font-bold">{uploadError}</div>}
+                              <p className="text-[12px] font-medium text-[#5c587a] mt-5">{cloudMode ? 'สูงสุดรวม 150 ใบต่อ Batch' : 'รองรับสูงสุด 1,000 ใบต่อ Batch'} • ป้องกันใบซ้ำอัตโนมัติ</p>
+                            </div>
+                          )}
                         </div>
 
                         {reviewSummary.total > 0 && (
@@ -5550,114 +5786,158 @@
                   </section>
                 )}
 
-                {activeView === 'sku' && (
+                {activeView === 'sku' && (() => {
+                  const allLocalProducts = marketplaceRegistry?.localProducts || [];
+                  const shopeeLocalCount = allLocalProducts.filter(p => p.platform === 'SHOPEE').length;
+                  const tiktokLocalCount = allLocalProducts.filter(p => p.platform === 'TIKTOK').length;
+                  const platformScopedLocalProducts = allLocalProducts.filter(p => localProductPlatform === 'ALL' || p.platform === localProductPlatform);
+                  const getLocalBrand = (p) => localRegistryBootstrapApi?.getRegistryBrandCategory
+                    ? localRegistryBootstrapApi.getRegistryBrandCategory({ productName: `${p.productText || ''} ${p.variantText || ''} ${p.shortName || ''}`, sellerSku: p.sellerSku || '' })
+                    : 'OTHER';
+                  const localBrandCounts = platformScopedLocalProducts.reduce((acc, p) => {
+                    const cat = getLocalBrand(p);
+                    acc.ALL += 1;
+                    acc[cat] = (acc[cat] || 0) + 1;
+                    return acc;
+                  }, { ALL: 0 });
+                  const internalNameChoices = [...new Set([...(registryAssignments?.entries || []).map(entry => entry.shortName), ...allLocalProducts.map(product => product.shortName)].filter(Boolean))];
+                  const q = formatThaiDisplay(localProductSearch).trim().toLocaleLowerCase();
+                  const rows = platformScopedLocalProducts.filter(p => {
+                    if (localProductBrand !== 'ALL' && getLocalBrand(p) !== localProductBrand) return false;
+                    if (!q) return true;
+                    return `${formatThaiDisplay(p.productText)} ${formatThaiDisplay(p.variantText)} ${formatThaiDisplay(p.sellerSku)} ${p.shortName || ''}`.toLocaleLowerCase().includes(q);
+                  });
+                  return (
                   <section data-pm-view="sku" data-pm-registry-matcher-page data-pm-sku-layout className="pm-page">
                     <div className="pm-open-head">
                       <div>
                         <h2 className="pm-page-title">ชื่อสินค้า</h2>
-                        <p className="pm-page-subtitle">จัดการตะกร้าที่ตั้งชื่อเองแบบ 1:1 และชื่อสั้นที่จะแสดงบนใบปะหน้าแพ็ก</p>
+                        <p className="pm-page-subtitle">ตั้งชื่อสั้นสำหรับใบปะหน้าแพ็ก</p>
                       </div>
                     </div>
                     <div className="mb-4">
                       <div className="pm-tab-bar" role="tablist" aria-label="หมวดชื่อสินค้า">
-                        <button type="button" role="tab" aria-selected="true" className="pm-tab-btn active" onClick={() => navigateView('sku')}>ตะกร้าที่ตั้งชื่อเอง <span className="opacity-70">({marketplaceRegistry?.localProducts?.length || 0})</span></button>
+                        <button type="button" role="tab" aria-selected="true" className="pm-tab-btn active" onClick={() => navigateView('sku')}>ตะกร้าที่ตั้งชื่อเอง <span className="opacity-70">({allLocalProducts.length})</span></button>
                         <button type="button" role="tab" aria-selected="false" className="pm-tab-btn" onClick={() => navigateView('marketplace-registry')}>ทะเบียน Marketplace <span className="opacity-65">({marketplaceRegistrySummary?.[marketplaceRegistryPlatformFilter]?.productCount || 0})</span></button>
                         <button type="button" role="tab" aria-selected="false" className="pm-tab-btn" onClick={() => navigateView('name-history')}>ประวัติการแก้ไขและอัปเดต <span className="opacity-65">({nameHistory.length})</span></button>
                       </div>
                     </div>
-                    <div className="pm-summary-strip">
-                      <div className="pm-summary-item"><span className="pm-summary-label">ชื่อในทะเบียน</span><span className="pm-summary-num is-green">{registryAssignments?.entries?.length || 0}</span></div>
-                      <span className="pm-summary-divider" aria-hidden="true"></span>
-                      <div className="pm-summary-item"><span className="pm-summary-label">ตะกร้าที่ตั้งชื่อเอง (1:1)</span><span className="pm-summary-num">{marketplaceRegistry?.localProducts?.length || 0}</span></div>
+
+                    <div className="pm-reg-summary-grid is-three" role="group" aria-label="กรองแพลตฟอร์มตะกร้าที่ตั้งชื่อเอง">
+                      {[
+                        { id: 'ALL', title: 'ทั้งหมด', meta: `ทะเบียนในระบบ ${registryAssignments?.entries?.length || 0} รายการ`, count: allLocalProducts.length },
+                        { id: 'SHOPEE', title: 'Shopee', meta: 'ตะกร้าที่ตั้งชื่อเอง (1:1)', count: shopeeLocalCount },
+                        { id: 'TIKTOK', title: 'TikTok', meta: 'ตะกร้าที่ตั้งชื่อเอง (1:1)', count: tiktokLocalCount }
+                      ].map(card => {
+                        const isSelected = localProductPlatform === card.id;
+                        return (
+                          <button key={card.id} type="button" aria-pressed={isSelected} onClick={() => { setLocalProductPlatform(card.id); setLocalProductBrand('ALL'); }} className={`pm-card pm-reg-mini-card text-left ${isSelected ? 'is-active' : ''}`}>
+                            <div className="min-w-0">
+                              <div className="pm-reg-mini-title">{card.title}</div>
+                              <div className="pm-reg-mini-meta truncate">{card.meta}</div>
+                            </div>
+                            <div className="pm-reg-mini-stat">
+                              <strong>{card.count}</strong>
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
+
                     <div className="pm-filter-toolbar">
                       <div className="pm-filter-controls">
-                        <div className="pm-tab-bar" role="group" aria-label="กรองแพลตฟอร์มตะกร้าที่ตั้งชื่อเอง">
-                          <button type="button" onClick={() => setLocalProductPlatform('ALL')} className={`pm-tab-btn !min-h-[30px] !px-3.5 !text-[12px] ${localProductPlatform === 'ALL' ? 'active' : ''}`}>ทั้งหมด</button>
-                          <button type="button" onClick={() => setLocalProductPlatform('SHOPEE')} className={`pm-tab-btn !min-h-[30px] !px-3.5 !text-[12px] ${localProductPlatform === 'SHOPEE' ? 'active' : ''}`}>Shopee</button>
-                          <button type="button" onClick={() => setLocalProductPlatform('TIKTOK')} className={`pm-tab-btn !min-h-[30px] !px-3.5 !text-[12px] ${localProductPlatform === 'TIKTOK' ? 'active' : ''}`}>TikTok</button>
-                        </div>
+                        <PMSelect
+                          ariaLabel="กรองแบรนด์ตะกร้าที่ตั้งชื่อเอง"
+                          value={localProductBrand}
+                          onChange={(val) => setLocalProductBrand(val)}
+                          options={[
+                            { value: 'ALL', label: `ทุกแบรนด์ (${localBrandCounts.ALL})` },
+                            ...(localRegistryBootstrapApi?.REGISTRY_BRAND_CATEGORIES || [
+                              { id: 'HOYA_BABY', label: 'HOYA Baby' },
+                              { id: 'HAKU_BABY', label: 'HAKU Baby' },
+                              { id: 'EXCARE', label: 'EXCARE' },
+                              { id: 'NONO', label: 'NONO' },
+                              { id: 'HOYA_OTHER', label: 'HOYA อื่นๆ' },
+                              { id: 'OTHER', label: 'สินค้าอื่นๆ' }
+                            ]).map(cat => ({ value: cat.id, label: `${cat.label} (${localBrandCounts[cat.id] || 0})` }))
+                          ]}
+                        />
+                        {(localProductBrand !== 'ALL' || localProductSearch) && (
+                          <button type="button" onClick={() => { setLocalProductBrand('ALL'); setLocalProductSearch(''); }} className="pm-ghost-btn !min-h-[34px] !px-3 !text-xs">ล้าง</button>
+                        )}
                       </div>
-                      <div className="relative flex-1 min-w-[180px] max-w-[300px]">
+                      <div className="relative flex-1 min-w-[200px] max-w-[300px]">
                         <PMIcon name="search" className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#7c7899] pointer-events-none"/>
-                        <input aria-label="ค้นหาตะกร้าที่ตั้งชื่อเอง" value={localProductSearch} onChange={e => setLocalProductSearch(e.target.value)} placeholder="ค้นหาข้อความใบปะหน้า หรือชื่อแพ็ก..." className="pm-input !py-1.5 !pl-8 !min-h-[36px] !text-[12px] w-full"/>
+                        <input aria-label="ค้นหาตะกร้าที่ตั้งชื่อเอง" value={localProductSearch} onChange={e => setLocalProductSearch(e.target.value)} placeholder="ค้นหาข้อความใบปะหน้า หรือชื่อแพ็ก..." className="pm-input !py-1.5 !pl-8 !min-h-[40px] !text-[12.5px] w-full"/>
                       </div>
                     </div>
-                    {(() => {
-                      const q = formatThaiDisplay(localProductSearch).trim().toLocaleLowerCase();
-                      const rows = (marketplaceRegistry?.localProducts || []).filter(p => {
-                        if (localProductPlatform !== 'ALL' && p.platform !== localProductPlatform) return false;
-                        if (!q) return true;
-                        return `${formatThaiDisplay(p.productText)} ${formatThaiDisplay(p.variantText)} ${formatThaiDisplay(p.sellerSku)} ${p.shortName || ''}`.toLocaleLowerCase().includes(q);
-                      });
-                      return (
-                        <div className="pm-card overflow-hidden">
-                          <span className="sr-only">เพิ่ม / แก้ไขกฎ • ค้นหา / กรองกฎ</span>
-                          {cloudMode ? (
-                            <div className="p-6 text-xs font-semibold text-slate-500">โหมด Cloud ยังไม่รองรับการแก้ไขตะกร้าที่ตั้งชื่อเองใน Local</div>
-                          ) : rows.length === 0 ? (
-                            <PMEmptyState icon="box" title="ไม่พบตะกร้าที่ตั้งชื่อเอง" body="เมื่อคุณตั้งชื่อแบบแยกอิสระ 1:1 ในหน้าตรวจและพิมพ์ รายการจะมาอยู่ที่นี่เพื่อแก้ไขหรือลบได้ทันที" />
-                          ) : (
-                            <div className="overflow-x-auto max-h-[620px] overflow-y-auto">
-                              <table data-pm-custom-baskets-table className="pm-table w-full">
-                                <thead>
-                                  <tr>
-                                    <th style={{ width: '100px' }}>แพลตฟอร์ม</th>
-                                    <th>ข้อความจากใบปะหน้า (สินค้า / ตัวเลือก)</th>
-                                    <th style={{ width: '240px' }}>ชื่อแพ็กปลายทาง</th>
-                                    <th className="text-right" style={{ width: '150px' }}>จัดการ</th>
+
+                    <div className="pm-card overflow-hidden">
+                      <span className="sr-only">เพิ่ม / แก้ไขกฎ • ค้นหา / กรองกฎ</span>
+                      {cloudMode ? (
+                        <div className="p-6 text-xs font-semibold text-slate-500">โหมด Cloud ยังไม่รองรับการแก้ไขตะกร้าที่ตั้งชื่อเองใน Local</div>
+                      ) : rows.length === 0 ? (
+                        <PMEmptyState icon="box" title="ไม่พบตะกร้าที่ตั้งชื่อเอง" body="เมื่อตั้งชื่อแบบแยกอิสระ 1:1 ในหน้าตรวจและพิมพ์ รายการจะมาอยู่ที่นี่" />
+                      ) : (
+                        <div className="overflow-x-auto">
+                          <table data-pm-custom-baskets-table className="pm-table pm-table-fixed min-w-[720px] w-full">
+                            <thead>
+                              <tr>
+                                <th style={{ width: '96px' }}>แพลตฟอร์ม</th>
+                                <th>ข้อความจากใบปะหน้า (สินค้า / ตัวเลือก)</th>
+                                <th style={{ width: '230px' }}>ชื่อแพ็กปลายทาง</th>
+                                <th className="text-right" style={{ width: '146px' }}>จัดการ</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {rows.map(product => {
+                                const draft = Object.prototype.hasOwnProperty.call(localProductDrafts, product.id) ? localProductDrafts[product.id] : product.shortName;
+                                const isDirty = Object.prototype.hasOwnProperty.call(localProductDrafts, product.id) && draft.trim() !== product.shortName;
+                                return (
+                                  <tr key={product.id}>
+                                    <td><PMStatusPill tone={product.platform === 'TIKTOK' ? 'dark' : 'orange'}>{product.platform === 'TIKTOK' ? 'TikTok' : 'Shopee'}</PMStatusPill></td>
+                                    <td>
+                                      <div className="text-[13px] font-bold text-[#161526] leading-snug break-words">{formatThaiDisplay(product.productText)}</div>
+                                      {(product.variantText || product.sellerSku) && (
+                                        <div className="text-[11.5px] font-medium text-[#5a5678] mt-0.5 break-words">
+                                          {product.variantText ? `ตัวเลือก: ${formatThaiDisplay(product.variantText)}` : ''}{product.variantText && product.sellerSku ? ' · ' : ''}{product.sellerSku ? `SKU: ${product.sellerSku}` : ''}
+                                        </div>
+                                      )}
+                                    </td>
+                                    <td>
+                                      <PMComboInput
+                                        ariaLabel={`ชื่อแพ็ก ${product.id}`}
+                                        options={internalNameChoices}
+                                        className="pm-reg-input"
+                                        value={draft}
+                                        maxLength={150}
+                                        disabled={marketplaceRegistryBusy || workspaceBusy}
+                                        onChange={val => setLocalProductDrafts(prev => ({ ...prev, [product.id]: val }))}
+                                        onKeyDown={e => {
+                                          if (e.key === 'Enter' && draft.trim() && isDirty && !marketplaceRegistryBusy && !workspaceBusy) {
+                                            e.preventDefault();
+                                            handleUpdateLocalProduct(product, draft);
+                                          }
+                                        }}
+                                      />
+                                    </td>
+                                    <td className="text-right">
+                                      <div className="inline-flex items-center gap-1.5 justify-end">
+                                        <button type="button" className={`pm-secondary-btn !min-h-[34px] !px-3.5 !text-[12px] ${isDirty ? 'is-dirty' : ''}`} disabled={!draft.trim() || !isDirty || marketplaceRegistryBusy || workspaceBusy} onClick={() => handleUpdateLocalProduct(product, draft)}>บันทึก</button>
+                                        <button type="button" className="pm-danger-btn !min-h-[34px] !px-3 !text-[12px]" disabled={marketplaceRegistryBusy || workspaceBusy} onClick={() => handleDeleteLocalProduct(product)}>ลบ</button>
+                                      </div>
+                                    </td>
                                   </tr>
-                                </thead>
-                                <tbody>
-                                  {rows.map(product => {
-                                    const draft = Object.prototype.hasOwnProperty.call(localProductDrafts, product.id) ? localProductDrafts[product.id] : product.shortName;
-                                    const isDirty = Object.prototype.hasOwnProperty.call(localProductDrafts, product.id) && draft.trim() !== product.shortName;
-                                    return (
-                                      <tr key={product.id}>
-                                        <td><PMStatusPill tone={product.platform === 'TIKTOK' ? 'dark' : 'orange'}>{product.platform === 'TIKTOK' ? 'TikTok' : 'Shopee'}</PMStatusPill></td>
-                                        <td>
-                                          <div className="text-[12px] font-bold text-[#25234a] break-words">{formatThaiDisplay(product.productText)}</div>
-                                          {(product.variantText || product.sellerSku) && (
-                                            <div className="text-[11px] font-medium text-[#7c7899] mt-0.5 break-words">
-                                              {product.variantText ? `ตัวเลือก: ${formatThaiDisplay(product.variantText)}` : ''}{product.variantText && product.sellerSku ? ' · ' : ''}{product.sellerSku ? `SKU: ${product.sellerSku}` : ''}
-                                            </div>
-                                          )}
-                                        </td>
-                                        <td>
-                                          <input
-                                            aria-label={`ชื่อแพ็ก ${product.id}`}
-                                            list="pm-internal-name-options"
-                                            className="pm-reg-input"
-                                            value={draft}
-                                            maxLength={150}
-                                            disabled={marketplaceRegistryBusy || workspaceBusy}
-                                            onChange={e => setLocalProductDrafts(prev => ({ ...prev, [product.id]: e.target.value }))}
-                                            onKeyDown={e => {
-                                              if (e.key === 'Enter' && draft.trim() && isDirty && !marketplaceRegistryBusy && !workspaceBusy) {
-                                                e.preventDefault();
-                                                handleUpdateLocalProduct(product, draft);
-                                              }
-                                            }}
-                                          />
-                                        </td>
-                                        <td className="text-right">
-                                          <div className="inline-flex items-center gap-1.5 justify-end">
-                                            <button type="button" className={`pm-secondary-btn !min-h-[32px] !px-3 !text-[12px] ${isDirty ? 'is-dirty' : ''}`} disabled={!draft.trim() || !isDirty || marketplaceRegistryBusy || workspaceBusy} onClick={() => handleUpdateLocalProduct(product, draft)}>บันทึก</button>
-                                            <button type="button" className="pm-danger-btn !min-h-[32px] !px-3 !text-[12px]" disabled={marketplaceRegistryBusy || workspaceBusy} onClick={() => handleDeleteLocalProduct(product)}>ลบ</button>
-                                          </div>
-                                        </td>
-                                      </tr>
-                                    );
-                                  })}
-                                </tbody>
-                              </table>
-                            </div>
-                          )}
+                                );
+                              })}
+                            </tbody>
+                          </table>
                         </div>
-                      );
-                    })()}
+                      )}
+                    </div>
                   </section>
-                )}
+                  );
+                })()}
 
                 {activeView === 'review' && (
                   <section data-pm-view="review" data-pm-review-layout className="pm-page pm-page-wide">
@@ -5674,37 +5954,40 @@
                       )}
                     </div>
                     <div className="pm-review-header-card">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2.5 flex-wrap">
-                          <h2 className="text-[22px] font-extrabold tracking-tight text-[#25234a]">{activeBatch ? activeBatch.name : 'รีวิว & พิมพ์'}</h2>
-                          {exceptionRows.length > 0 ? <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#ffefc7] text-[#8a5300] text-[12px] font-bold"><span className="pm-status-dot bg-[#d98a00]"></span>ต้องตรวจ {exceptionRows.length}</span> : reviewSummary.total > 0 ? <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#d7f5e6] text-[#157a50] text-[12px] font-bold"><span className="pm-status-dot bg-[#22a06b]"></span>พร้อมพิมพ์ครบ</span> : null}
+                      <div className="pm-review-header-main">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2.5 flex-wrap">
+                            <h2 className="text-[24px] font-extrabold tracking-tight text-[#1e1b40]">{activeBatch ? activeBatch.name : 'รีวิว & พิมพ์'}</h2>
+                            {exceptionRows.length > 0 ? <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-[#ffefc7] text-[#8a5300] text-[13px] font-bold"><span className="pm-status-dot bg-[#d98a00]"></span>ต้องตรวจ {exceptionRows.length}</span> : reviewSummary.total > 0 ? <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-[#d7f5e6] text-[#157a50] text-[13px] font-bold"><span className="pm-status-dot bg-[#22a06b]"></span>พร้อมพิมพ์ครบ</span> : null}
+                          </div>
+                          <p className="text-[14px] font-semibold text-[#4e4a6d] mt-1.5">ทั้งหมด {reviewSummary.total} · <span className="text-[#13734a]">พร้อม {reviewSummary.ready}</span> · <span className={exceptionRows.length > 0 ? 'text-[#8a5300]' : ''}>ต้องตรวจ {exceptionRows.length}</span></p>
                         </div>
-                        <p className="text-[13px] font-semibold text-[#5d5a7a] mt-1">ทั้งหมด {reviewSummary.total} · <span className="text-[#157a50]">พร้อม {reviewSummary.ready}</span> · <span className={exceptionRows.length > 0 ? 'text-[#8a5300]' : ''}>ต้องตรวจ {exceptionRows.length}</span>{exceptionRows.length > 0 ? ' (ไม่บล็อกการพิมพ์)' : ''}</p>
-                        <p className="text-[10px] font-medium text-[#7c7899] mt-0.5">พิมพ์ทั้ง Batch ครั้งแรกจะถามยืนยันก่อนตั้งสถานะพิมพ์แล้ว (พิมพ์เฉพาะที่พร้อมและการพิมพ์ซ้ำไม่ตั้งสถานะ) • Save PDF ส่งออกไฟล์ PDF เท่านั้น ไม่ตั้งสถานะพิมพ์แล้ว • Print / Save PDF ใช้ Scope ที่ผู้ใช้เลือก • ระบบไม่ยืนยันว่ากระดาษออกจากเครื่องพิมพ์จริง</p>
+                        <div className="pm-page-actions shrink-0">
+                          <button data-pm-action="print" onClick={()=>handlePrint('FULL_BATCH')} disabled={orders.length === 0 || printBusy || exportStatus.active} className="pm-primary-btn"><PMIcon name="printer"/> พิมพ์ทั้งหมด {reviewSummary.total} ใบ</button>
+                          <details className="pm-menu-details">
+                            <summary className="pm-secondary-btn !min-h-[42px] !px-4 !text-[13px] !font-bold inline-flex items-center gap-1.5"><PMIcon name="download" className="w-4 h-4"/> Save PDF ▾</summary>
+                            <div className="pm-menu-pop min-w-[210px]">
+                              <button type="button" data-pm-action="save-pdf" onClick={()=>handleExportPDF('READY_ONLY')} disabled={exportStatus.active||printBusy||reviewSummary.ready===0}>เฉพาะที่พร้อม ({reviewSummary.ready} ใบ)</button>
+                              <button type="button" onClick={()=>handleExportPDF('FULL_BATCH')} disabled={exportStatus.active||printBusy||orders.length===0}>ทั้งหมด ({reviewSummary.total} ใบ)</button>
+                            </div>
+                          </details>
+                          <button type="button" data-pm-action="add-pdf" onClick={()=>navigateView(activeBatchId ? 'upload' : 'batches')} className="pm-secondary-btn !min-h-[42px] !px-4 !text-[13px] !font-bold inline-flex items-center gap-1.5"><PMIcon name="plus" className="w-4 h-4"/> เพิ่มไฟล์ PDF</button>
+                          <details className="pm-menu-details">
+                            <summary className="pm-menu-icon-btn !w-[42px] !h-[42px]" aria-label="ตัวเลือกเพิ่มเติม">•••</summary>
+                            <div className="pm-menu-pop min-w-[220px]">
+                              <button type="button" data-pm-action="print-ready" onClick={()=>handlePrint('READY_ONLY')} disabled={orders.length===0||exportStatus.active||printBusy||reviewSummary.ready===0}>พิมพ์เฉพาะที่พร้อม {reviewSummary.ready} ใบ</button>
+                              <button type="button" onClick={()=>setThermalMode(!thermalMode)}>โหมด Thermal: {thermalMode?'เปิด':'ปิด'}</button>
+                              <div className="pm-menu-sep"></div>
+                              <button type="button" className="!text-[#cc3c4d]" onClick={handleClearActiveBatch} disabled={orders.length===0 || loadingStatus.active}>ล้างออเดอร์</button>
+                            </div>
+                          </details>
+                        </div>
                       </div>
-                      <div className="pm-page-actions">
-                        <button data-pm-action="print" onClick={()=>handlePrint('FULL_BATCH')} disabled={orders.length === 0 || printBusy || exportStatus.active} className="pm-primary-btn"><PMIcon name="printer"/> พิมพ์ทั้งหมด {reviewSummary.total} ใบ</button>
-                        <details className="pm-menu-details">
-                          <summary className="pm-secondary-btn !min-h-[40px] !px-4 !text-[12px] !font-bold inline-flex items-center gap-1.5"><PMIcon name="download" className="w-4 h-4"/> Save PDF ▾</summary>
-                          <div className="pm-menu-pop min-w-[210px]">
-                            <button type="button" data-pm-action="save-pdf" onClick={()=>handleExportPDF('READY_ONLY')} disabled={exportStatus.active||printBusy||reviewSummary.ready===0}>เฉพาะที่พร้อม ({reviewSummary.ready} ใบ)</button>
-                            <button type="button" onClick={()=>handleExportPDF('FULL_BATCH')} disabled={exportStatus.active||printBusy||orders.length===0}>ทั้งหมด ({reviewSummary.total} ใบ)</button>
-                          </div>
-                        </details>
-                        <button type="button" data-pm-action="add-pdf" onClick={()=>navigateView(activeBatchId ? 'upload' : 'batches')} className="pm-secondary-btn !min-h-[40px] !px-4 !text-[12px] !font-bold inline-flex items-center gap-1.5"><PMIcon name="plus" className="w-4 h-4"/> เพิ่มไฟล์ PDF</button>
-                        <details className="pm-menu-details">
-                          <summary className="pm-menu-icon-btn" aria-label="ตัวเลือกเพิ่มเติม">•••</summary>
-                          <div className="pm-menu-pop min-w-[220px]">
-                            <button type="button" data-pm-action="print-ready" onClick={()=>handlePrint('READY_ONLY')} disabled={orders.length===0||exportStatus.active||printBusy||reviewSummary.ready===0}>พิมพ์เฉพาะที่พร้อม {reviewSummary.ready} ใบ</button>
-                            <button type="button" onClick={()=>setThermalMode(!thermalMode)}>โหมด Thermal: {thermalMode?'เปิด':'ปิด'}</button>
-                            <div className="pm-menu-sep"></div>
-                            <button type="button" className="!text-[#cc3c4d]" onClick={handleClearActiveBatch} disabled={orders.length===0 || loadingStatus.active}>ล้างออเดอร์</button>
-                          </div>
-                        </details>
-                      </div>
+                      <details className="pm-review-note-details mt-1.5">
+                        <summary>เงื่อนไขการพิมพ์ ▾</summary>
+                        <p className="pm-review-header-note">มีรายการต้องตรวจก็ไม่บล็อกการพิมพ์ • พิมพ์ทั้ง Batch ครั้งแรกจะถามยืนยันก่อนตั้งสถานะพิมพ์แล้ว (พิมพ์เฉพาะที่พร้อมและการพิมพ์ซ้ำไม่ตั้งสถานะ) • Save PDF ส่งออกไฟล์ PDF เท่านั้น ไม่ตั้งสถานะพิมพ์แล้ว • Print / Save PDF ใช้ Scope ที่ผู้ใช้เลือก • ระบบไม่ยืนยันว่ากระดาษออกจากเครื่องพิมพ์จริง</p>
+                      </details>
                     </div>
-
-                    {exceptionMode && <div data-pm-exception-mode className="pm-exception-mode-banner mb-4"><PMIcon name="alert" className="w-5 h-5 text-amber-600 shrink-0"/><div className="flex-1"><div className="text-sm font-extrabold text-amber-900">โหมดตรวจปัญหา • {exceptionRows.length} รายการ</div><div className="text-[12px] font-medium text-amber-800/80">ซ่อนรายการพร้อมพิมพ์ชั่วคราว เพื่อโฟกัสเฉพาะ Order ที่ต้องตัดสินใจ</div></div><button onClick={()=>setExceptionMode(false)} className="pm-secondary-btn !min-h-[34px]">ออกจากโหมดตรวจปัญหา</button></div>}
 
                     <div className="pm-filter-toolbar">
                       <div className="pm-tab-bar" role="tablist" aria-label="กรองสถานะออเดอร์">
@@ -5714,54 +5997,70 @@
                       </div>
                       <div className="pm-filter-controls">
                         <div className="relative"><PMIcon name="search" className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#7c7899] pointer-events-none"/><input type="search" value={reviewSearch} onChange={(e)=>setReviewSearch(e.target.value)} placeholder="ค้นหาออเดอร์ หรือสินค้า..." className="pm-input !py-2 !pl-9 !min-h-[38px] w-[220px]"/></div>
-                        <PMSelect ariaLabel="แพลตฟอร์ม" value={reviewPlatform} onChange={(val)=>setReviewPlatform(val)} options={[{ value: 'ALL', label: 'ทุกแพลตฟอร์ม' }, { value: 'SHOPEE', label: 'Shopee' }, { value: 'TIKTOK', label: 'TikTok' }]} />
+                        <PMSelect ariaLabel="แพลตฟอร์ม" align="right" value={reviewPlatform} onChange={(val)=>setReviewPlatform(val)} options={[{ value: 'ALL', label: 'ทุกแพลตฟอร์ม' }, { value: 'SHOPEE', label: 'Shopee' }, { value: 'TIKTOK', label: 'TikTok' }]} />
                         <div className="pm-tab-bar" role="group" aria-label="มุมมอง">
-                          <button type="button" onClick={()=>setPreviewMode('table')} className={`pm-tab-btn !min-h-[30px] !px-3 !text-[12px] ${previewMode==='table'?'active':''}`} title="มุมมองรายการ" aria-label="มุมมองรายการ">ตาราง</button>
-                          <button type="button" onClick={()=>setPreviewMode('labels')} className={`pm-tab-btn !min-h-[30px] !px-3 !text-[12px] ${previewMode==='labels'?'active':''}`} title="พรีวิวหลายใบ" aria-label="พรีวิวหลายใบ">การ์ด</button>
+                          <button type="button" aria-pressed={previewMode==='table'} onClick={()=>setPreviewMode('table')} className={`pm-tab-btn !min-h-[30px] !px-3 !text-[12px] ${previewMode==='table'?'active':''}`} title="มุมมองรายการ" aria-label="มุมมองรายการ">ตาราง</button>
+                          <button type="button" aria-pressed={previewMode==='labels'} onClick={()=>setPreviewMode('labels')} className={`pm-tab-btn !min-h-[30px] !px-3 !text-[12px] ${previewMode==='labels'?'active':''}`} title="พรีวิวหลายใบ" aria-label="พรีวิวหลายใบ">การ์ด</button>
                         </div>
                         {(reviewSearch||reviewPlatform!=='ALL'||reviewStatus!=='ALL'||exceptionMode)&&<button type="button" onClick={()=>{setReviewSearch('');setReviewPlatform('ALL');setReviewStatus('ALL');setExceptionMode(false);}} className="pm-ghost-btn !min-h-[34px] !px-3 !text-xs">ล้าง</button>}
                       </div>
                     </div>
 
-                    {exceptionRows.length>0 && !exceptionMode && (
+                    {exceptionMode ? (
+                      <div data-pm-exception-mode className="pm-exception-strip">
+                        <div className="flex items-center gap-2.5 text-[13.5px] font-extrabold text-[#8a5300]">
+                          <PMIcon name="alert" className="w-4 h-4 shrink-0"/>
+                          <span>โหมดตรวจปัญหา • {exceptionRows.length} รายการ (SKU {reviewSummary.reviewSku} · Qty {reviewSummary.reviewQty} · ยังไม่ตั้งชื่อ {reviewSummary.unmapped})</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <PMSelect ariaLabel="ประเภทปัญหา" align="right" value={exceptionType} onChange={(val)=>setExceptionType(val)} options={[{ value: 'ALL', label: 'ทุก Exception' }, { value: 'REVIEW_QTY', label: 'Qty' }, { value: 'REVIEW_SKU', label: 'SKU' }, { value: 'UNMAPPED', label: 'Unmapped' }]} />
+                          <button type="button" onClick={()=>moveExceptionCursor(-1)} disabled={safeExceptionCursor<=0} className="pm-page-btn !w-9 !h-9" title="ก่อนหน้า" aria-label="ก่อนหน้า">‹</button>
+                          <button type="button" onClick={()=>moveExceptionCursor(1)} disabled={safeExceptionCursor>=filteredExceptionRows.length-1} className="pm-page-btn !w-9 !h-9" title="ถัดไป" aria-label="ถัดไป">›</button>
+                          <button type="button" onClick={()=>setExceptionMode(false)} className="pm-secondary-btn !min-h-[38px] !px-4 !text-[13px]">ออกจากโหมดตรวจปัญหา</button>
+                        </div>
+                      </div>
+                    ) : exceptionRows.length > 0 && reviewStatus !== 'READY' ? (
                       <div className="pm-exception-strip">
-                        <div className="flex items-center gap-2.5 text-[13px] font-bold text-[#8a5300]">
+                        <div className="flex items-center gap-2.5 text-[13.5px] font-bold text-[#8a5300]">
                           <PMIcon name="alert" className="w-4 h-4 shrink-0"/>
                           <span>มี {exceptionRows.length} รายการรอตรวจเพิ่ม (SKU {reviewSummary.reviewSku} · Qty {reviewSummary.reviewQty} · ยังไม่ตั้งชื่อ {reviewSummary.unmapped})</span>
                         </div>
                         <div className="flex items-center gap-2">
-                          <select value={exceptionType} onChange={(e)=>setExceptionType(e.target.value)} aria-label="ประเภทปัญหา" className="pm-select !py-1 !min-h-[32px] !text-[12px]"><option value="ALL">ทุก Exception</option><option value="REVIEW_QTY">Qty</option><option value="REVIEW_SKU">SKU</option><option value="UNMAPPED">Unmapped</option></select>
-                          <button type="button" onClick={()=>moveExceptionCursor(-1)} disabled={safeExceptionCursor<=0} className="pm-page-btn !w-8 !h-8" title="ก่อนหน้า" aria-label="ก่อนหน้า">‹</button>
-                          <button type="button" onClick={()=>moveExceptionCursor(1)} disabled={safeExceptionCursor>=filteredExceptionRows.length-1} className="pm-page-btn !w-8 !h-8" title="ถัดไป" aria-label="ถัดไป">›</button>
-                          <button type="button" onClick={openExceptionMode} className="pm-secondary-btn !min-h-[32px] !px-3.5 !text-[12px]">ตรวจรายการ</button>
-                          {currentException && <button type="button" data-pm-action="review-exception" onClick={()=>handleReviewException(currentException)} className="pm-ghost-btn !min-h-[32px] !px-3 !text-[12px]">เปิดในรายการ ›</button>}
+                          <PMSelect ariaLabel="ประเภทปัญหา" align="right" value={exceptionType} onChange={(val)=>setExceptionType(val)} options={[{ value: 'ALL', label: 'ทุก Exception' }, { value: 'REVIEW_QTY', label: 'Qty' }, { value: 'REVIEW_SKU', label: 'SKU' }, { value: 'UNMAPPED', label: 'Unmapped' }]} />
+                          <button type="button" onClick={()=>moveExceptionCursor(-1)} disabled={safeExceptionCursor<=0} className="pm-page-btn !w-9 !h-9" title="ก่อนหน้า" aria-label="ก่อนหน้า">‹</button>
+                          <button type="button" onClick={()=>moveExceptionCursor(1)} disabled={safeExceptionCursor>=filteredExceptionRows.length-1} className="pm-page-btn !w-9 !h-9" title="ถัดไป" aria-label="ถัดไป">›</button>
+                          <button type="button" onClick={openExceptionMode} className="pm-secondary-btn !min-h-[38px] !px-4 !text-[13px]">ตรวจรายการ</button>
+                          {currentException && <button type="button" data-pm-action="review-exception" onClick={()=>handleReviewException(currentException)} className="pm-ghost-btn !min-h-[38px] !px-3.5 !text-[13px]">เปิดในรายการ ›</button>}
                         </div>
                       </div>
-                    )}
+                    ) : null}
 
                     {orders.length===0?(
                       <PMEmptyState icon="review" title="ยังไม่มีข้อมูลสำหรับรีวิว" body="เลือก Batch และอัปโหลด PDF ก่อน" action={<button onClick={()=>navigateView(activeBatchId?'upload':'batches')} className="pm-primary-btn">ไปที่อัปโหลด</button>} />
                     ):ReviewDisplayOrders.length===0?(
                       <PMEmptyState icon="search" title="ไม่พบรายการที่ตรงกับตัวกรอง" body="ลองล้างคำค้นหา หรือเลือกสถานะ / แพลตฟอร์มอื่น" />
                     ):previewMode==='table'?(
-                      <div className="pm-card overflow-x-auto"><table className="pm-table min-w-[820px]"><thead><tr><th>Order / Platform</th><th>สถานะ</th><th className="text-center">Qty</th><th>ชื่อภายใน</th><th className="text-right">Action</th></tr></thead><tbody>{visibleReviewDisplayOrders.map(order=>{const flags=getReviewFlags(order);const row=exceptionRows.find(item=>item.order?.id===order.id);const skuSummary=order.conflictDetails?.[0]?.summary || '';return <tr key={order.id}><td><div className="font-mono text-xs font-bold text-[#25234a]">{order.tracking||order.orderId||order.id}</div><div data-pm-source-reference className="text-[11px] font-semibold text-[#7c7899] mt-1">{order.sourceFileName ? `${order.sourceFileName}${order.sourcePage ? ` • หน้า ${order.sourcePage}` : ''}` : '-'}</div><PMStatusPill tone={order.platform==='TIKTOK'?'dark':'orange'}>{order.platform==='TIKTOK'?'TikTok':'Shopee'}</PMStatusPill></td><td><div className="flex flex-wrap gap-1">{readySet.has(order)&&<PMStatusPill tone="green">พร้อมพิมพ์</PMStatusPill>}{flags.hasSkuReview&&<PMStatusPill tone="amber">ตรวจสอบ SKU</PMStatusPill>}{flags.hasQtyReview&&<PMStatusPill tone="red">ตรวจสอบ Qty</PMStatusPill>}{flags.hasUnmapped&&<PMStatusPill tone="slate">ยังไม่ตั้งชื่อ</PMStatusPill>}</div>{flags.hasSkuReview&&skuSummary&&<div className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[12px] font-semibold text-amber-900 break-words max-w-[300px]">{skuSummary}</div>}</td><td className="text-center font-black text-[#25234a]">{order.originalQty||(order.parsedItems||[]).reduce((sum,item)=>sum+(Number(item.qty)||0),0)||'-'}</td><td><div className="space-y-1">{(order.displayItems||[]).map((text,idx)=><div key={idx} className={`text-xs font-black ${text.includes('ตรวจสอบ')||text.includes('ยังไม่ตั้งชื่อ')?'text-red-700':'text-[#4535b8]'}`}>{text}</div>)}</div></td><td><div className="flex justify-end gap-1">{row&&<button data-pm-action="review-exception" onClick={()=>handleReviewException(row)} className="pm-secondary-btn !py-2 !px-3">ตรวจรายการ</button>}</div></td></tr>})}</tbody></table></div>
+                      <div className="pm-card overflow-x-auto"><table className="pm-table min-w-[820px]"><thead><tr><th>Order / Platform</th><th>สถานะ</th><th className="text-center">Qty</th><th>ชื่อภายใน</th><th className="text-right">Action</th></tr></thead><tbody>{visibleReviewDisplayOrders.map(order=>{const flags=getReviewFlags(order);const row=exceptionRows.find(item=>item.order?.id===order.id);const skuSummary=order.conflictDetails?.[0]?.summary || '';return <tr key={order.id}><td><div className="font-mono text-xs font-bold text-[#25234a]">{order.tracking||order.orderId||order.id}</div><div data-pm-source-reference className="text-[11px] font-semibold text-[#7c7899] mt-1">{order.sourceFileName ? `${order.sourceFileName}${order.sourcePage ? ` • หน้า ${order.sourcePage}` : ''}` : '-'}</div><PMStatusPill tone={order.platform==='TIKTOK'?'dark':'orange'}>{order.platform==='TIKTOK'?'TikTok':'Shopee'}</PMStatusPill></td><td><div className="flex flex-wrap gap-1">{readySet.has(order)&&<PMStatusPill tone="green">พร้อมพิมพ์</PMStatusPill>}{flags.hasSkuReview&&<PMStatusPill tone="amber">ตรวจสอบ SKU</PMStatusPill>}{flags.hasQtyReview&&<PMStatusPill tone="red">ตรวจสอบ Qty</PMStatusPill>}{flags.hasUnmapped&&<PMStatusPill tone="slate">ยังไม่ตั้งชื่อ</PMStatusPill>}</div>{flags.hasSkuReview&&skuSummary&&<div className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[12px] font-semibold text-amber-900 break-words max-w-[300px]">{skuSummary}</div>}</td><td className="text-center font-black text-[#25234a]">{order.originalQty||(order.parsedItems||[]).reduce((sum,item)=>sum+(Number(item.qty)||0),0)||'-'}</td><td><div className="space-y-1">{(order.displayItems||[]).map((text,idx)=><div key={idx} className={`text-xs font-black ${text.includes('ตรวจสอบ')||text.includes('ยังไม่ตั้งชื่อ')?'text-red-700':'text-[#4535b8]'}`}>{text}</div>)}</div></td><td><div className="flex justify-end gap-1">{row&&<button data-pm-action="review-exception" className="pm-secondary-btn !min-h-[34px] !px-3 !text-[12px]" onClick={()=>handleReviewException(row)}>ตรวจรายการ</button>}</div></td></tr>})}</tbody></table></div>
                     ):(
                       <div data-pm-review-preview="grid" data-pm-review-layout="hybrid-grid" className="pm-review-grid">
                         {visibleReviewDisplayOrders.map((order,index)=>{const displayIndex=(reviewPage-1)*reviewPageSize+index;const flags=getReviewFlags(order);const row=exceptionRows.find(item=>item.order?.id===order.id);const skuSummary=order.conflictDetails?.[0]?.summary || '';const totalQty=order.originalQty||(order.parsedItems||[]).reduce((sum,item)=>sum+(Number(item.qty)||0),0)||'-';return <article key={order.id} data-pm-review-preview-item className="pm-card pm-review-grid-card">
-                          <div className="p-3.5 flex items-start justify-between gap-3">
+                          <div className="p-4 flex items-start justify-between gap-3">
                             <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-1.5"><PMStatusPill tone={order.platform==='TIKTOK'?'dark':'orange'}>{order.platform==='TIKTOK'?'TikTok':'Shopee'}</PMStatusPill><span className="text-[11px] font-bold text-[#7c7899]">ลำดับ {displayIndex+1}/{ReviewDisplayOrders.length}</span></div>
-                              <div className="mt-2 text-[11px] font-bold text-[#7c7899]">Order / Tracking</div>
-                              <div className="font-mono text-xs font-black text-[#25234a] break-all mt-0.5">{order.tracking||order.orderId||order.id}</div><div data-pm-source-reference className="text-[11px] font-semibold text-[#7c7899] mt-1">{order.sourceFileName ? `${order.sourceFileName}${order.sourcePage ? ` • หน้า ${order.sourcePage}` : ''}` : '-'}</div>
+                              <div className="flex flex-wrap items-center gap-2"><PMStatusPill tone={order.platform==='TIKTOK'?'dark':'orange'}>{order.platform==='TIKTOK'?'TikTok':'Shopee'}</PMStatusPill><span className="text-[12.5px] font-semibold text-[#5c587a] tabular-nums">{displayIndex+1}/{ReviewDisplayOrders.length}</span></div>
+                              <div className="font-mono text-[14.5px] font-extrabold text-[#1e1b40] break-all mt-2"><span className="sr-only">Order / Tracking </span>{order.tracking||order.orderId||order.id}</div>
+                              <div data-pm-source-reference className="text-[12px] font-medium text-[#645f85] mt-0.5">{order.sourceFileName ? `${order.sourceFileName}${order.sourcePage ? ` • หน้า ${order.sourcePage}` : ''}` : '-'}</div>
                             </div>
                             <div className="flex flex-wrap justify-end gap-1 shrink-0">{readySet.has(order)&&<PMStatusPill tone="green">พร้อมพิมพ์</PMStatusPill>}{flags.hasSkuReview&&<PMStatusPill tone="amber">ตรวจสอบ SKU</PMStatusPill>}{flags.hasQtyReview&&<PMStatusPill tone="red">ตรวจสอบ Qty</PMStatusPill>}{flags.hasUnmapped&&<PMStatusPill tone="slate">ยังไม่ตั้งชื่อ</PMStatusPill>}</div>
                           </div>
-                          {flags.hasSkuReview&&skuSummary&&<div className="mx-3.5 mb-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] font-semibold text-amber-900 break-words leading-5">{skuSummary}</div>}
+                          {flags.hasSkuReview&&skuSummary&&<div className="mx-4 mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[13px] font-semibold text-amber-900 break-words leading-5">{skuSummary}</div>}
                           <div className="pm-review-grid-stage"><LabelCard order={order} thermalMode={thermalMode} /></div>
                           <div data-pm-review-card-details className="pm-review-grid-details">
-                            <div className="grid grid-cols-2 gap-2"><div className="pm-mini-stat"><span>Qty</span><strong>{totalQty}</strong></div><div className="pm-mini-stat"><span>ลำดับ</span><strong>{displayIndex+1}/{ReviewDisplayOrders.length}</strong></div></div>
-                            <div className="mt-3"><div className="text-[11px] font-bold text-[#5d5a7a] mb-2">ชื่อภายใน / ผลลัพธ์ที่จะพิมพ์</div><div className="pm-review-grid-output space-y-1.5">{(order.displayItems||[]).map((text,idx)=><div key={idx} className={`rounded-xl px-3 py-2 text-xs font-black ${text.includes('ตรวจสอบ')||text.includes('ยังไม่ตั้งชื่อ')?'bg-red-50 text-red-700 border border-red-200':'bg-[#f4f1ff] text-[#4535b8] border border-[#e0d9fa]'}`}>{text}</div>)}</div></div>
-                            {row&&<button data-pm-action="review-exception" onClick={()=>handleReviewException(row)} className="pm-secondary-btn w-full justify-center mt-3">ตรวจรายการ</button>}
+                            <div className="flex items-center justify-between gap-2 mb-2.5">
+                              <span className="text-[12.5px] font-bold text-[#4e4a6d]">ชื่อบนป้าย<span className="sr-only"> ชื่อภายใน / ผลลัพธ์ที่จะพิมพ์</span></span>
+                              <span className="inline-flex items-center rounded-full bg-[#f4f1ff] border border-[rgba(91,75,214,.16)] px-2.5 py-0.5 text-[12.5px] font-extrabold text-[#3f30b0] tabular-nums">จำนวน {totalQty}</span>
+                            </div>
+                            <div className="pm-review-grid-output space-y-2">{(order.displayItems||[]).map((text,idx)=><div key={idx} className={`rounded-xl px-3.5 py-2.5 text-[14px] font-extrabold ${text.includes('ตรวจสอบ')||text.includes('ยังไม่ตั้งชื่อ')?'bg-red-50 text-red-700 border border-red-200':'bg-[#f4f1ff] text-[#3f30b0] border border-[#ddd5fa]'}`}>{text}</div>)}</div>
+                            {row&&<button data-pm-action="review-exception" onClick={()=>handleReviewException(row)} className="pm-secondary-btn w-full justify-center mt-3.5">ตรวจรายการ</button>}
                           </div>
                         </article>})}
                       </div>
@@ -5776,7 +6075,7 @@
                     <div className="pm-open-head">
                       <div>
                         <h2 className="pm-page-title">ชื่อสินค้า</h2>
-                        <p className="pm-page-subtitle">ตั้งชื่อสั้นสำหรับป้ายแพ็กจากทะเบียนสินค้า TikTok และ Shopee · กรุณาตรวจสอบก่อนพิมพ์</p>
+                        <p className="pm-page-subtitle">ตั้งชื่อสั้นสำหรับใบปะหน้าแพ็ก<span className="sr-only"> · กรุณาตรวจสอบก่อนพิมพ์</span></p>
                       </div>
                       <details className="pm-menu-details">
                         <summary className="pm-secondary-btn !min-h-[38px] !px-4 !text-[12px] !font-bold inline-flex items-center gap-1.5"><PMIcon name="plus" className="w-3.5 h-3.5"/> ผูก SKU ใหม่</summary>
@@ -5847,7 +6146,7 @@
                         const item = marketplaceRegistrySummary?.[platform];
                         const isSelected = marketplaceRegistryPlatformFilter === platform;
                         return (
-                          <button key={platform} type="button" onClick={() => { setMarketplaceRegistryPlatformFilter(platform); setRegistryLinkRowIndex(0); }} className={`pm-card pm-reg-mini-card text-left ${isSelected ? 'is-active' : ''}`}>
+                          <button key={platform} type="button" aria-pressed={isSelected} onClick={() => { setMarketplaceRegistryPlatformFilter(platform); setRegistryBrandFilter('ALL'); setRegistryLinkRowIndex(0); }} className={`pm-card pm-reg-mini-card text-left ${isSelected ? 'is-active' : ''}`}>
                             <div className="min-w-0">
                               <div className="pm-reg-mini-title">{platform === 'TIKTOK' ? 'TikTok' : 'Shopee'}</div>
                               <div className="pm-reg-mini-meta truncate">{item?.captureDate ? `นำเข้า ${item.captureDate} · ร้าน ${item?.shop || '-'}` : 'ยังไม่มีข้อมูลทะเบียน'}</div>
@@ -5903,8 +6202,8 @@
                           <button type="button" aria-pressed={registryNameStatusFilter==='multiBound'} onClick={()=>setRegistryNameStatusFilter('multiBound')} className={`pm-tab-btn !min-h-[30px] !px-3 !text-[12px] ${registryNameStatusFilter==='multiBound'?'active':''}`}>ผูกซ้อน</button>
                         </div>
                         <details className="pm-menu-details">
-                          <summary className="pm-menu-icon-btn !w-9 !h-9" aria-label="ตัวกรองเพิ่มเติม">•••</summary>
-                          <div className="pm-menu-pop min-w-[220px]">
+                          <summary className="pm-menu-icon-btn !w-10 !h-10" aria-label="ตัวกรองเพิ่มเติม">•••</summary>
+                          <div className="pm-menu-pop align-left min-w-[220px]">
                             <button type="button" onClick={()=>setRegistryNameStatusFilter('missingSku')}>ไม่มี Seller SKU ({registryNameStats.missingSku})</button>
                             <button type="button" onClick={()=>setRegistryNameStatusFilter('duplicateSku')}>SKU ซ้ำ ({registryNameStats.duplicateSku})</button>
                             <button type="button" onClick={()=>setRegistryNameStatusFilter('productOnly')}>ไม่มีแถว SKU/ตัวเลือก ({registryNameStats.productOnly})</button>
@@ -5915,7 +6214,7 @@
                       </div>
                       <div className="relative flex-1 min-w-[165px] max-w-[240px]">
                         <PMIcon name="search" className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#7c7899] pointer-events-none"/>
-                        <input aria-label="ค้นหาทะเบียนสินค้า" value={marketplaceRegistrySearch} onChange={event=>setMarketplaceRegistrySearch(event.target.value)} placeholder="ค้นหาสินค้า หรือ SKU..." className="pm-input !py-1.5 !pl-8 !min-h-[36px] !text-[12px] w-full"/>
+                        <input aria-label="ค้นหาทะเบียนสินค้า" value={marketplaceRegistrySearch} onChange={event=>setMarketplaceRegistrySearch(event.target.value)} placeholder="ค้นหาสินค้า หรือ SKU..." className="pm-input !py-1.5 !pl-8 !min-h-[40px] !text-[12px] w-full"/>
                       </div>
                     </div>
 
@@ -5923,18 +6222,21 @@
                     <div className="pm-card overflow-hidden mb-4">
                       {selectedMarketplaceRegistry ? (
                         <>
-                          <div className="overflow-x-auto max-h-[600px] overflow-y-auto">
-                            <table className="pm-table w-full">
+                          <div className="overflow-x-auto">
+                            <table className="pm-table pm-table-fixed min-w-[780px] w-full">
                               <thead>
                                 <tr>
-                                  <th>สินค้า / Seller SKU</th>
-                                  <th style={{width:'210px'}}>ชื่อบนป้ายแพ็ก</th>
-                                  <th style={{width:'140px'}}>สถานะ</th>
-                                  <th className="text-right" style={{width:'92px'}}>บันทึก</th>
+                                  <th style={{width:'92px'}}>แพลตฟอร์ม</th>
+                                  <th>สินค้า / ตัวเลือก / Seller SKU</th>
+                                  <th style={{width:'225px'}}>ชื่อแพ็กปลายทาง</th>
+                                  <th style={{width:'88px'}}>จัดการ</th>
+                                  <th className="text-center" style={{width:'92px'}}>สถานะ</th>
                                 </tr>
                               </thead>
                               <tbody>
-                                {visibleRegistryNameRows.map((row, index) => {
+                                {(() => {
+                                  const internalNameChoices = [...new Set([...(registryAssignments?.entries || []).map(entry => entry.shortName), ...(marketplaceRegistry?.localProducts || []).map(product => product.shortName)].filter(Boolean))];
+                                  return visibleRegistryNameRows.map((row, index) => {
                                   const platform = marketplaceRegistryPlatformFilter;
                                   const sku = String(row.sellerSku || '').trim();
                                   const productId = String(row.productId || row.itemId || '').trim();
@@ -5948,13 +6250,14 @@
                                   const key = [platform, productId, row.modelId || '', row.variantName || ''].join(':');
                                   const draft = Object.prototype.hasOwnProperty.call(registryNameDrafts, key)
                                     ? registryNameDrafts[key] : assignment?.shortName || '';
-                                  const isDirty = Object.prototype.hasOwnProperty.call(registryNameDrafts, key) && draft !== (assignment?.shortName || '');
+                                  const isDirty = Object.prototype.hasOwnProperty.call(registryNameDrafts, key) && draft.trim() !== (assignment?.shortName || '');
                                   const sellerSkuNeedsCatalog = Boolean(sku && rowEvidence.identityType === 'catalog_row');
-                                  const canSave = Boolean(productId && draft.trim() && !registryAssignmentsBusy);
+                                  const canSave = Boolean(productId && draft.trim() && (isDirty || nameConflict || !assignment) && !registryAssignmentsBusy);
                                   return <tr key={platform + '-' + (row.modelId || row.productId || row.itemId) + '-' + ((registryNamePage - 1) * registryNamePageSize + index)}>
-                                    <td className="max-w-[360px]">
-                                      <div className="text-[13px] font-bold text-[#25234a] leading-snug line-clamp-2">{row.productName || row.title || '-'}</div>
-                                      <div className="text-[11px] font-medium text-[#7c7899] mt-0.5 truncate">
+                                    <td><PMStatusPill tone={platform === 'TIKTOK' ? 'dark' : 'orange'}>{platform === 'TIKTOK' ? 'TikTok' : 'Shopee'}</PMStatusPill></td>
+                                    <td>
+                                      <div className="text-[13px] font-bold text-[#161526] leading-snug break-words">{row.productName || row.title || '-'}</div>
+                                      <div className="text-[11.5px] font-medium text-[#5a5678] mt-0.5 break-words">
                                         {sku ? sku : 'ไม่มี Seller SKU'}{row.variantName ? ` · ${row.variantName}` : ''}
                                       </div>
                                       {(() => {
@@ -5985,8 +6288,8 @@
                                                   </div>
                                                 )}
                                                 {aliasEntry.manualSkuAliases.map((pair, pairIdx) => (
-                                                  <div key={pairIdx} className="flex items-center gap-1.5 text-[11px] text-[#3d3a63] bg-[#faf9fe] border border-[#e6e1f7] rounded-lg px-2 py-1">
-                                                    <span className="truncate flex-1" title={[formatThaiDisplay(pair.productText), formatThaiDisplay(pair.variantText)].filter(Boolean).join(' / ')}>
+                                                  <div key={pairIdx} className="flex items-center gap-1.5 min-w-0 overflow-hidden text-[11px] text-[#3d3a63] bg-[#faf9fe] border border-[#e6e1f7] rounded-lg px-2 py-1">
+                                                    <span className="truncate min-w-0 flex-1" title={[formatThaiDisplay(pair.productText), formatThaiDisplay(pair.variantText)].filter(Boolean).join(' / ')}>
                                                       ผูก: {[formatThaiDisplay(pair.productText), formatThaiDisplay(pair.variantText)].filter(Boolean).join(' / ')}{rowAliasEntries.length > 1 ? ` → ${aliasEntry.shortName}` : ''}
                                                     </span>
                                                     {!cloudMode && (
@@ -6002,10 +6305,10 @@
                                         );
                                       })()}
                                     </td>
-                                    <td><input aria-label={`ชื่อภายใน ${productId} ${row.modelId || row.variantName || ''}`} list="pm-internal-name-options" className="pm-reg-input"
+                                    <td><PMComboInput ariaLabel={`ชื่อภายใน ${productId} ${row.modelId || row.variantName || ''}`} options={internalNameChoices} className="pm-reg-input"
                                       value={draft} maxLength={150} disabled={!productId || registryAssignmentsBusy}
-                                      placeholder="พิมพ์ชื่อบนป้ายแพ็ก..." onChange={event => setRegistryNameDrafts(prev =>
-                                        ({ ...prev, [key]: event.target.value }))}
+                                      placeholder="พิมพ์ชื่อบนป้ายแพ็ก..." onChange={val => setRegistryNameDrafts(prev =>
+                                        ({ ...prev, [key]: val }))}
                                       onKeyDown={event => {
                                         if (event.key === 'Enter' && canSave) {
                                           event.preventDefault();
@@ -6013,18 +6316,19 @@
                                             .catch(error => showToast('บันทึกไม่ได้: ' + error.message, 'error'));
                                         }
                                       }} /></td>
-                                    <td>
-                                      {nameConflict ? <span className="pm-reg-badge pm-reg-badge-red" title={`ชื่อขัดกัน: ${savedNames.join(' / ')} • ตรวจและยืนยันชื่อที่จะใช้`}><span className="pm-status-dot bg-[#cc3c4d]"></span>ขัดกัน</span>
-                                        : assignment ? <span className="pm-reg-badge pm-reg-badge-green"><span className="pm-status-dot bg-[#22a06b]"></span>มีชื่อสำหรับจับคู่</span>
-                                        : <span className="pm-reg-badge pm-reg-badge-amber"><span className="pm-status-dot bg-[#d98a00]"></span>{row.sourceRowType === 'product_only' ? 'ไม่มีแถว SKU • ตั้งชื่อด้วย Product ID' : !sku ? 'ไม่มี SKU • ใช้ Product/Model' : sellerSkuNeedsCatalog ? 'SKU ซ้ำ • ใช้ Product/Model' : 'ยังไม่ตั้งชื่อ'}</span>}
-                                    </td>
-                                    <td className="text-right"><button type="button" className={`pm-secondary-btn !min-h-[34px] !px-4 !text-[12px] ${isDirty ? 'is-dirty' : ''}`} disabled={!canSave}
+                                    <td><button type="button" className={`pm-secondary-btn !min-h-[34px] !px-4 !text-[12px] ${isDirty ? 'is-dirty' : ''}`} disabled={!canSave}
                                       onClick={() => handleSaveRegistryRowName(platform, row, saveEvidence, draft)
                                         .catch(error => showToast('บันทึกไม่ได้: ' + error.message, 'error'))}>
                                       บันทึก
                                     </button></td>
+                                    <td className="text-center">
+                                      {nameConflict ? <span className="pm-reg-badge pm-reg-badge-red" title={`ชื่อขัดกัน: ${savedNames.join(' / ')} • ตรวจและยืนยันชื่อที่จะใช้`}><span className="pm-status-dot bg-[#cc3c4d]"></span>ขัดกัน</span>
+                                        : assignment ? <span className="pm-reg-ready-icon" title="มีชื่อสำหรับจับคู่"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span className="sr-only">มีชื่อสำหรับจับคู่</span></span>
+                                        : <span className="pm-reg-badge pm-reg-badge-amber" title={row.sourceRowType === 'product_only' ? 'ไม่มีแถว SKU • ตั้งชื่อด้วย Product ID' : !sku ? 'ไม่มี SKU • ใช้ Product/Model' : sellerSkuNeedsCatalog ? 'SKU ซ้ำ • ใช้ Product/Model' : 'ยังไม่ตั้งชื่อ'}>{row.sourceRowType === 'product_only' || !sku ? 'ไม่มี SKU' : sellerSkuNeedsCatalog ? 'SKU ซ้ำ' : 'รอตั้งชื่อ'}</span>}
+                                    </td>
                                   </tr>;
-                                })}
+                                  });
+                                })()}
                               </tbody>
                             </table>
                           </div>
@@ -6065,7 +6369,7 @@
                     <div className="pm-open-head">
                       <div>
                         <h2 className="pm-page-title">ชื่อสินค้า</h2>
-                        <p className="pm-page-subtitle">ประวัติการแก้ไขชื่อสินค้า การปลด/แยก 1:1 และการนำเข้าไฟล์ล่าสุด (สูงสุด 500 รายการ)</p>
+                        <p className="pm-page-subtitle">ตั้งชื่อสั้นสำหรับใบปะหน้าแพ็ก</p>
                       </div>
                     </div>
                     <div className="mb-4">
@@ -6083,7 +6387,7 @@
                         {['SHOPEE', 'TIKTOK'].map(platform => {
                           const info = marketplaceRegistrySummary?.[platform];
                           return (
-                            <div key={platform} className="rounded-2xl bg-white/60 border border-white/90 px-4 py-3 flex items-center justify-between gap-3">
+                            <div key={platform} className="rounded-xl bg-white/75 border border-[rgba(70,62,126,.11)] shadow-[inset_0_1px_0_rgba(255,255,255,.95)] px-4 py-3 flex items-center justify-between gap-3">
                               <div>
                                 <div className="text-[13px] font-extrabold text-[#25234a]">{platform === 'TIKTOK' ? 'TikTok' : 'Shopee'}</div>
                                 <div className="text-[11px] font-medium text-[#7c7899]">{info?.captureDate ? `นำเข้าเมื่อ ${info.captureDate} · ร้าน ${info.shop || '-'}` : 'ยังไม่มีข้อมูลทะเบียน'}</div>
@@ -6106,7 +6410,7 @@
                           { id: 'replace_unbind', label: 'แทนที่/ปลด' },
                           { id: 'import', label: 'นำเข้าไฟล์' }
                         ].map(chip => (
-                          <button key={chip.id} type="button" onClick={() => setNameHistoryFilter(chip.id)} className={`pm-tab-btn !min-h-[30px] !px-3.5 !text-[12px] ${nameHistoryFilter === chip.id ? 'active' : ''}`}>
+                          <button key={chip.id} type="button" aria-pressed={nameHistoryFilter === chip.id} onClick={() => setNameHistoryFilter(chip.id)} className={`pm-tab-btn !min-h-[30px] !px-3.5 !text-[12px] ${nameHistoryFilter === chip.id ? 'active' : ''}`}>
                             {chip.label}
                           </button>
                         ))}
@@ -6126,8 +6430,8 @@
                           {rows.length === 0 ? (
                             <PMEmptyState icon="history" title="ยังไม่มีประวัติการแก้ไข" body="เมื่อมีการเพิ่ม แก้ชื่อ แทนที่ ปลดการผูก แยก 1:1 หรือนำเข้าไฟล์ ระบบจะบันทึกไว้ที่นี่อัตโนมัติ" />
                           ) : (
-                            <div className="overflow-x-auto max-h-[600px] overflow-y-auto">
-                              <table data-pm-name-history-table className="pm-table w-full">
+                            <div className="overflow-x-auto">
+                              <table data-pm-name-history-table className="pm-table pm-table-fixed min-w-[760px] w-full">
                                 <thead>
                                   <tr>
                                     <th style={{ width: '160px' }}>วัน-เวลา</th>
@@ -6173,9 +6477,13 @@
                           <div className="flex items-start gap-3.5">
                             <div className="pm-feature-icon !w-11 !h-11 !rounded-2xl !bg-[#e6e0ff] !text-[#5b4bd6] !border-0"><PMIcon name="history"/></div>
                             <div className="min-w-0">
-                              <h3 className="text-[16px] font-extrabold text-[#25234a]">ย้ายชื่อสินค้าและประวัติการแก้ไข</h3>
-                              <p className="text-[13px] font-medium text-[#5d5a7a] mt-1">ย้ายชื่อระหว่างเครื่องและดูประวัติย้อนหลังรวมอยู่ที่หน้า ชื่อสินค้า → ประวัติการแก้ไขและอัปเดต</p>
+                              <h3 className="text-[16px] font-extrabold text-[#1e1b40]">ย้ายชื่อสินค้าและประวัติการแก้ไข</h3>
+                              <p className="text-[13px] font-medium text-[#4e4a6d] mt-1">ย้ายชื่อระหว่างเครื่องและดูประวัติย้อนหลังรวมอยู่ที่หน้า ชื่อสินค้า → ประวัติการแก้ไขและอัปเดต</p>
                             </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-3">
+                            <div className="pm-mini-stat"><span>ชื่อในทะเบียน</span><strong>{registryAssignments?.entries?.length || 0}</strong></div>
+                            <div className="pm-mini-stat"><span>ตะกร้าที่ตั้งชื่อเอง (1:1)</span><strong>{marketplaceRegistry?.localProducts?.length || 0}</strong></div>
                           </div>
                           <div><button type="button" className="pm-secondary-btn" onClick={() => navigateView('name-history')}>ไปหน้าประวัติและย้ายชื่อสินค้า <PMIcon name="arrow-right" className="w-4 h-4"/></button></div>
                         </div>
@@ -6185,11 +6493,11 @@
                         <div className="flex items-start gap-3.5">
                           <div className="pm-feature-icon !w-11 !h-11 !rounded-2xl !bg-[#d9ecff] !text-[#3b82c4] !border-0"><PMIcon name="storage"/></div>
                           <div className="flex-1 min-w-0">
-                            <h3 className="text-[16px] font-extrabold text-[#25234a]">พื้นที่จัดเก็บและ Storage Health</h3>
-                            <p className="text-[13px] font-medium text-[#5d5a7a] mt-1">ตรวจพื้นที่เบราว์เซอร์และล้างภาพ Reprint ของงานที่เก็บเข้าคลัง</p>
+                            <h3 className="text-[16px] font-extrabold text-[#1e1b40]">พื้นที่จัดเก็บและ Storage Health</h3>
+                            <p className="text-[13px] font-medium text-[#4e4a6d] mt-1">ตรวจพื้นที่เบราว์เซอร์และล้างภาพ Reprint ของงานที่เก็บเข้าคลัง</p>
                           </div>
                         </div>
-                        <div className="p-4 rounded-2xl bg-white/60 border border-white/90">{storageHealth.supported===true?<><div className="flex items-end justify-between gap-3"><div><div className="text-[11px] font-bold text-[#7c7899]">ใช้ไป</div><div className="text-2xl font-extrabold text-[#25234a]">{storageHealthApi?storageHealthApi.formatBytes(storageHealth.usage):'-'}</div></div><div className="text-xs font-bold text-[#5d5a7a]">{storageHealth.percent==null?'-':storageHealth.percent}% / {storageHealthApi?storageHealthApi.formatBytes(storageHealth.quota):'-'}</div></div><div className="pm-bar mt-3"><div className={`pm-bar-fill ${Number(storageHealth.percent)>80?'!bg-[#cc3c4d]':Number(storageHealth.percent)>60?'!bg-[#d98a00]':''}`} style={{width:`${Math.min(100,Number(storageHealth.percent)||0)}%`}}></div></div></>:storageHealth.supported===false?<div className="text-xs font-semibold text-[#5d5a7a]">Browser นี้ไม่รายงาน Storage quota แต่ PackMaster ยังใช้งาน Local ได้</div>:<div className="text-xs font-semibold text-[#7c7899]">กำลังอ่านพื้นที่...</div>}</div>
+                        <div className="p-4 rounded-xl bg-white/72 border border-[rgba(70,62,126,.10)] shadow-[inset_0_1px_0_rgba(255,255,255,.95)]">{storageHealth.supported===true?<><div className="flex items-end justify-between gap-3"><div><div className="text-[11px] font-bold text-[#54516c]">ใช้ไป</div><div className="text-2xl font-extrabold text-[#161526] tabular-nums">{storageHealthApi?storageHealthApi.formatBytes(storageHealth.usage):'-'}</div></div><div className="text-xs font-bold text-[#54516c] tabular-nums">{storageHealth.percent==null?'-':storageHealth.percent}% / {storageHealthApi?storageHealthApi.formatBytes(storageHealth.quota):'-'}</div></div><div className="pm-bar mt-3"><div className={`pm-bar-fill ${Number(storageHealth.percent)>80?'!bg-[#cc3c4d]':Number(storageHealth.percent)>60?'!bg-[#d98a00]':''}`} style={{width:`${Math.min(100,Number(storageHealth.percent)||0)}%`}}></div></div></>:storageHealth.supported===false?<div className="text-xs font-semibold text-[#54516c]">Browser นี้ไม่รายงาน Storage quota แต่ PackMaster ยังใช้งาน Local ได้</div>:<div className="text-xs font-semibold text-[#54516c]">กำลังอ่านพื้นที่...</div>}</div>
                         <div className="flex flex-wrap gap-2"><button onClick={refreshStorageHealth} disabled={storageHealthBusy} className="pm-secondary-btn"><PMIcon name="refresh" className="w-4 h-4"/> รีเฟรชพื้นที่</button>{selectedArchivedBatchIds.length>0?<button onClick={handleCleanupReprintImages} disabled={storageHealthBusy} className="pm-warning-btn">ล้างรูป Reprint ({selectedArchivedBatchIds.length})</button>:<button onClick={()=>{setBatchViewFilter('ARCHIVED');navigateView('batches');}} className="pm-ghost-btn">เลือก Archived Batch ก่อน</button>}</div>
                       </div>
                     </div>
@@ -6242,7 +6550,7 @@
 
                       <div className="pm-card p-6">
                         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4"><div className="flex items-start gap-3.5"><div className="pm-feature-icon !w-11 !h-11 !rounded-2xl !bg-[#e6e0ff] !text-[#5b4bd6] !border-0"><PMIcon name="activity"/></div><div><h3 className="text-[16px] font-extrabold text-[#25234a]">Diagnostics แบบไม่รวมข้อมูลลูกค้า</h3><p className="text-[13px] font-medium text-[#5d5a7a] mt-1">Export เฉพาะข้อมูล aggregate / capabilities สำหรับตรวจสุขภาพเบราว์เซอร์</p></div></div><div className="flex gap-2"><button onClick={()=>handleDownloadDiagnostics('json')} className="pm-secondary-btn !min-h-[36px]"><PMIcon name="download" className="w-4 h-4"/> JSON</button><button onClick={()=>handleDownloadDiagnostics('csv')} className="pm-secondary-btn !min-h-[36px]"><PMIcon name="download" className="w-4 h-4"/> CSV</button></div></div>
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-5"><div className="pm-mini-stat !bg-white/60 !border-white"><span>Version</span><strong className="!text-sm">{PILOT_VERSION}</strong></div><div className="pm-mini-stat !bg-white/60 !border-white"><span>IndexedDB</span><strong className="!text-sm">{window.indexedDB?'พร้อม':'ไม่พร้อม'}</strong></div><div className="pm-mini-stat !bg-white/60 !border-white"><span>WebCrypto</span><strong className="!text-sm">{window.crypto&&window.crypto.subtle?'พร้อม':'ไม่พร้อม'}</strong></div><div className="pm-mini-stat !bg-white/60 !border-white"><span>Archived</span><strong>{archivedBatchCount}</strong></div></div>
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-5"><div className="pm-mini-stat"><span>เวอร์ชัน</span><strong className="!text-[14px]">{PILOT_VERSION}</strong></div><div className="pm-mini-stat"><span>IndexedDB</span><strong className="!text-[14px]">{window.indexedDB?'พร้อม':'ไม่พร้อม'}</strong></div><div className="pm-mini-stat"><span>WebCrypto</span><strong className="!text-[14px]">{window.crypto&&window.crypto.subtle?'พร้อม':'ไม่พร้อม'}</strong></div><div className="pm-mini-stat"><span>Archived</span><strong className="!text-[18px]">{archivedBatchCount}</strong></div></div>
                       </div>
                     </div>
                   </section>
