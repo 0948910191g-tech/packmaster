@@ -28,9 +28,10 @@ assert.doesNotMatch(html, /className="pm-page pm-page-wide pm-review-bottom-spac
 assert.match(html, /data-pm-sku-layout/, 'SKU page must expose the V4 two-column layout marker');
 assert.match(css, /\.pm-sku-layout\s*\{[^}]*grid-template-columns:\s*minmax\(320px,\s*360px\)\s+minmax\(0,\s*1fr\)/s, 'Desktop SKU layout must use a bounded editor column plus flexible library');
 
-// Review flow remains structurally identifiable for browser smoke.
+// Review flow remains structurally identifiable for browser smoke (bottom dock removed in favor of top header actions).
 assert.match(html, /data-pm-review-layout/, 'Review page must expose the V4 layout marker');
-assert.match(html, /data-pm-review-action-dock/, 'Review completion action dock must expose a stable marker');
+assert.doesNotMatch(html, /data-pm-review-action-dock/, 'Redundant bottom review action dock must be removed');
+assert.match(html, /data-pm-action="add-pdf"/, 'Review header must expose + เพิ่มไฟล์ PDF action');
 
 // Output safety now uses explicit scope; layout must not collapse back to implicit filtered printing.
 assert.match(html, /for \(let i = 0; i < ordersToExport\.length; i\+\+\)/, 'Save PDF must iterate explicit selected output scope');

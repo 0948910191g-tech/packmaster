@@ -47,6 +47,7 @@
   <script src="./packmaster-archive.js"></script>
   <script src="./packmaster-storage-health.js"></script>
   <script src="./packmaster-diagnostics.js"></script>
+  <script src="./packmaster-name-history.js"></script>
 
   <script>
     tailwind.config = { theme: { extend: { fontFamily: { sans: ['"Noto Sans Thai"', 'sans-serif'] } } } }
@@ -75,9 +76,16 @@
 
     const Toast = ({ message, type, onClose }) => {
       useEffect(() => { const timer = setTimeout(() => onClose(), type === 'success' ? 3000 : 10000); return () => clearTimeout(timer); }, [onClose]);
+      const styles = {
+        success: { box: 'bg-white border-emerald-200 text-emerald-800', icon: '✅' },
+        warning: { box: 'bg-amber-50 border-amber-200 text-amber-900', icon: '⚠️' },
+        info: { box: 'bg-indigo-50 border-indigo-200 text-indigo-900', icon: 'ℹ️' },
+        error: { box: 'bg-white border-red-200 text-red-700', icon: '❌' }
+      };
+      const theme = styles[type] || styles.error;
       return (
-        <div className={`fixed top-6 right-6 z-[99999] flex items-center gap-3 px-5 py-3.5 rounded-2xl shadow-xl border animate-in slide-in-from-right-8 duration-300 ${type === 'success' ? 'bg-white border-green-100 text-green-700' : 'bg-white border-red-100 text-red-600'}`}>
-          <span className="text-xl">{type === 'success' ? '✅' : '❌'}</span>
+        <div role="status" aria-live="polite" className={`fixed top-6 right-6 z-[99999] flex items-center gap-3 px-5 py-3.5 rounded-2xl shadow-xl border animate-in slide-in-from-right-8 duration-300 ${theme.box}`}>
+          <span className="text-xl" aria-hidden="true">{theme.icon}</span>
           <span className="font-bold text-sm tracking-wide">{message}</span>
         </div>
       );
@@ -326,6 +334,7 @@
         database: <><ellipse {...common} cx="12" cy="5" rx="8" ry="3"/><path {...common} d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></>,
         storage: <><rect {...common} x="3" y="5" width="18" height="6" rx="2"/><rect {...common} x="3" y="13" width="18" height="6" rx="2"/><path {...common} d="M7 8h.01M7 16h.01M11 8h6M11 16h6"/></>,
         activity: <><path {...common} d="M3 12h4l2.2-6 4 12 2-6H21"/></>,
+        history: <><path {...common} d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path {...common} d="M3 3v5h5"/><path {...common} d="M12 7v5l3 2"/></>,
         loader: <><path {...common} d="M12 3a9 9 0 1 1-9 9"/></>
       };
       return <svg viewBox="0 0 24 24" className={className} aria-hidden="true">{paths[name] || paths.box}</svg>;
@@ -336,27 +345,58 @@
     const PMSelect = ({ value, onChange, options = [], ariaLabel = '', align = 'left', className = '' }) => {
       const [open, setOpen] = useState(false);
       const wrapRef = useRef(null);
+      const triggerRef = useRef(null);
+      const optionRefs = useRef([]);
       const current = options.find(opt => String(opt.value) === String(value)) || options[0] || { value: '', label: '' };
       useEffect(() => {
         if (!open) return undefined;
         const onDocClick = (e) => { if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false); };
-        const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+        const onKey = (e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            setOpen(false);
+            triggerRef.current?.focus();
+          }
+        };
         document.addEventListener('mousedown', onDocClick);
         document.addEventListener('keydown', onKey);
         return () => { document.removeEventListener('mousedown', onDocClick); document.removeEventListener('keydown', onKey); };
       }, [open]);
+      const moveFocus = (nextIdx) => {
+        if (!options.length) return;
+        const wrapped = (nextIdx + options.length) % options.length;
+        optionRefs.current[wrapped]?.focus();
+      };
+      const onTriggerKeyDown = (e) => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          setOpen(true);
+          const curIdx = Math.max(0, options.findIndex(opt => String(opt.value) === String(value)));
+          requestAnimationFrame(() => moveFocus(curIdx));
+        }
+      };
+      const onOptionKeyDown = (e, idx, optValue) => {
+        if (e.key === 'ArrowDown') { e.preventDefault(); moveFocus(idx + 1); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); moveFocus(idx - 1); }
+        else if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onChange(optValue);
+          setOpen(false);
+          triggerRef.current?.focus();
+        }
+      };
       return (
         <div ref={wrapRef} className={`pm-dd ${className}`}>
-          <button type="button" className="pm-dd-trigger" aria-label={ariaLabel} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+          <button ref={triggerRef} type="button" className="pm-dd-trigger" aria-label={ariaLabel} aria-haspopup="listbox" aria-expanded={open} onKeyDown={onTriggerKeyDown} onClick={() => setOpen(o => !o)}>
             <span className="truncate">{current.label}</span>
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
           </button>
           {open && (
             <div role="listbox" className={`pm-dd-menu ${align === 'right' ? 'align-right' : ''}`}>
-              {options.map(opt => {
+              {options.map((opt, idx) => {
                 const selected = String(opt.value) === String(value);
                 return (
-                  <button key={String(opt.value)} type="button" role="option" aria-selected={selected} className={`pm-dd-option ${selected ? 'selected' : ''}`} onClick={() => { onChange(opt.value); setOpen(false); }}>
+                  <button ref={el => { optionRefs.current[idx] = el; }} key={String(opt.value)} type="button" role="option" aria-selected={selected} className={`pm-dd-option ${selected ? 'selected' : ''}`} onKeyDown={(e) => onOptionKeyDown(e, idx, opt.value)} onClick={() => { onChange(opt.value); setOpen(false); triggerRef.current?.focus(); }}>
                     <span className="truncate">{opt.label}</span>
                     {selected && <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>}
                   </button>
@@ -394,7 +434,14 @@
             if (!e || e.type === 'keydown' || !el.contains(e.target)) el.removeAttribute('open');
           });
         };
-        const onDocClick = (e) => closeDetails(e);
+        const onDocClick = (e) => {
+          const actionTarget = e.target?.closest?.('.pm-menu-pop button, .pm-menu-pop a');
+          if (actionTarget) {
+            const parent = actionTarget.closest('details.pm-menu-details[open]');
+            if (parent) requestAnimationFrame(() => parent.removeAttribute('open'));
+          }
+          closeDetails(e);
+        };
         const onKey = (e) => { if (e.key === 'Escape') closeDetails(e); };
         document.addEventListener('mousedown', onDocClick);
         document.addEventListener('keydown', onKey);
@@ -431,6 +478,18 @@
       const archiveApi = window.PackMasterArchive;
       const storageHealthApi = window.PackMasterStorageHealth;
       const diagnosticsApi = window.PackMasterDiagnostics;
+      const nameHistoryApi = window.PackMasterNameHistory;
+      const skuNormalizationApi = window.PackMasterSkuNormalization;
+      const formatThaiDisplay = (value) => {
+        const raw = String(value == null ? '' : value);
+        if (!raw) return '';
+        const repaired = skuNormalizationApi?.repairThaiPdfGlyphs
+          ? skuNormalizationApi.repairThaiPdfGlyphs(raw)
+          : raw;
+        return reviewKeywordSuggestionsApi?.formatReviewDisplayText
+          ? reviewKeywordSuggestionsApi.formatReviewDisplayText(repaired)
+          : repaired;
+      };
       const [localStartupSnapshot] = useState(() => {
         if (cloudMode) return null;
         if (!localRegistryBootstrapApi) return {
@@ -534,7 +593,7 @@
         if (sharedPageImageCache) sharedPageImageCache.clear();
       }, [activeBatchId]);
       const [reviewPage, setReviewPage] = useState(1);
-      const [reviewPageSize, setReviewPageSize] = useState(12);
+      const [reviewPageSize, setReviewPageSize] = useState(50);
       const [skuPage, setSkuPage] = useState(1);
       const [skuPageSize, setSkuPageSize] = useState(20);
       const [skuSort, setSkuSort] = useState('keyword');
@@ -607,6 +666,35 @@
       const [marketplaceRegistryDisplayMode, setMarketplaceRegistryDisplayMode] = useState('products');
       const [marketplaceRegistrySearch, setMarketplaceRegistrySearch] = useState('');
       const [marketplaceRegistryPage, setMarketplaceRegistryPage] = useState(1);
+      const [localProductSearch, setLocalProductSearch] = useState('');
+      const [localProductPlatform, setLocalProductPlatform] = useState('ALL');
+      const [localProductDrafts, setLocalProductDrafts] = useState({});
+      const [nameHistory, setNameHistory] = useState(() => nameHistoryApi ? nameHistoryApi.loadHistory(window.localStorage) : []);
+      const [nameHistoryFilter, setNameHistoryFilter] = useState('all');
+      const [nameHistorySearch, setNameHistorySearch] = useState('');
+      const [confirmModal, setConfirmModal] = useState(null);
+      const requestInAppConfirm = (title, message, confirmLabel = 'ยืนยัน', tone = 'danger') =>
+        new Promise(resolve => {
+          setConfirmModal({ title, message, confirmLabel, tone, resolve });
+        });
+      const closeConfirmModal = (accepted) => {
+        setConfirmModal(prev => {
+          if (prev && typeof prev.resolve === 'function') prev.resolve(Boolean(accepted));
+          return null;
+        });
+      };
+      const recordNameHistory = (event) => {
+        if (!nameHistoryApi || cloudMode) return;
+        try {
+          const res = nameHistoryApi.appendHistory(window.localStorage, event);
+          setNameHistory(res.entries);
+          if (!res.ok) {
+            showToast('บันทึกประวัติไม่สำเร็จ (พื้นที่จัดเก็บอาจเต็ม) แต่ข้อมูลหลักบันทึกเรียบร้อยแล้ว', 'warning');
+          }
+        } catch (error) {
+          showToast('บันทึกประวัติไม่สำเร็จ แต่ข้อมูลหลักบันทึกเรียบร้อยแล้ว', 'warning');
+        }
+      };
       const [registryNamePage, setRegistryNamePage] = useState(1);
       const [registryNameStatusFilter, setRegistryNameStatusFilter] = useState('all');
       const [registryBrandFilter, setRegistryBrandFilter] = useState('ALL');
@@ -1473,20 +1561,25 @@
         }
       };
 
+      const formatConflictReason = (match) => registryMatcherApi?.formatConflictReason
+        ? registryMatcherApi.formatConflictReason(match)
+        : 'ตรวจสอบ SKU';
+
       const LiveMappedOrders = useMemo(() => orders.map(o => {
         if (o.parsedItems.length === 0) {
-            if (o.isContinuation) return { ...o, displayItems: [], originalQty: 0, qtyWarning: false, resolvedAudit: [] };
+            if (o.isContinuation) return { ...o, displayItems: [], originalQty: 0, qtyWarning: false, resolvedAudit: [], conflictDetails: [] };
             const skuAcknowledged = reviewOverridesApi ? reviewOverridesApi.getReviewAcknowledgement(o, 'sku') : false;
             const qtyAcknowledged = reviewOverridesApi ? reviewOverridesApi.getReviewAcknowledgement(o, 'qty') : false;
             const failedItems = [];
             if (!skuAcknowledged) failedItems.push('• ⚠️ ตรวจสอบ SKU');
             if (!qtyAcknowledged) failedItems.push('• ⚠️ ตรวจสอบ Qty');
             if (failedItems.length === 0) failedItems.push('• ⚠️ ตรวจสอบ SKU');
-            return { ...o, displayItems: failedItems, originalQty: 0, qtyWarning: true, unresolvedSku: true, parserWarning: true, resolvedAudit: [] };
+            return { ...o, displayItems: failedItems, originalQty: 0, qtyWarning: true, unresolvedSku: true, parserWarning: true, resolvedAudit: [], conflictDetails: [] };
         }
 
         const skuMap = new Map();
         const resolvedAudit = [];
+        const conflictDetails = [];
         let hasUnmatched = false;
         let hasAmbiguous = false;
 
@@ -1514,6 +1607,14 @@
                 resolvedAudit.push({ sourceText: item.text || '', effectiveQty, resolution: 'registry', keyword: match.rule.keyword || '', shortName: baseName });
             } else if (match.status === 'ambiguous') {
                 hasAmbiguous = true;
+                const summary = formatConflictReason(match);
+                conflictDetails.push({
+                    itemIndex,
+                    sourceText: item.text || '',
+                    reason: match.reason || '',
+                    summary,
+                    candidates: Array.isArray(match.conflictDetail?.candidates) ? match.conflictDetail.candidates : []
+                });
             } else {
                 hasUnmatched = true;
             }
@@ -1526,7 +1627,9 @@
 
         const skuAcknowledged = reviewOverridesApi ? reviewOverridesApi.getReviewAcknowledgement(o, 'sku') : false;
         const qtyAcknowledged = reviewOverridesApi ? reviewOverridesApi.getReviewAcknowledgement(o, 'qty') : false;
-        if (hasAmbiguous || (o.parserWarning && !skuAcknowledged)) finalDisplayItems.push('• ⚠️ ตรวจสอบ SKU');
+        if (hasAmbiguous || (o.parserWarning && !skuAcknowledged)) {
+            finalDisplayItems.push('• ⚠️ ตรวจสอบ SKU');
+        }
         if (hasUnmatched) finalDisplayItems.push('• ยังไม่ตั้งชื่อ');
 
         const totalQty = o.parsedItems.reduce((sum, item, itemIndex) => {
@@ -1544,7 +1647,7 @@
             finalDisplayItems[0] = finalDisplayItems[0].substring(2);
         }
 
-        return { ...o, displayItems: finalDisplayItems, originalQty: totalQty, qtyWarning, unresolvedSku: hasAmbiguous, resolvedAudit };
+        return { ...o, displayItems: finalDisplayItems, originalQty: totalQty, qtyWarning, unresolvedSku: hasAmbiguous, resolvedAudit, conflictDetails };
       }), [orders, getMatchResult, reviewOverridesApi]);
 
       const historicalSnapshot = useMemo(() => {
@@ -2143,6 +2246,15 @@
           });
         }
         await persistRegistryAssignmentEvidence(platform, saveEvidence, draft);
+        if (typeof recordNameHistory === 'function') {
+          recordNameHistory({
+            action: savedNames.length > 0 ? 'edit_local' : 'add_local',
+            platform,
+            summary: `${savedNames.length > 0 ? 'แก้ชื่อในทะเบียน' : 'ตั้งชื่อในทะเบียน'} ${formatThaiDisplay(row.productName || row.title || row.productId || '')}`,
+            before: savedNames.length > 0 ? savedNames.join(' / ') : null,
+            after: String(draft || '').trim()
+          });
+        }
         showToast(cloudMode ? 'บันทึกชื่อภายในจากทะเบียนกลางแล้ว' : 'บันทึกชื่อภายในในเครื่องแล้ว', 'success');
       };
 
@@ -2159,6 +2271,7 @@
       };
 
       const handleSaveQuickMapping = async () => {
+        const displayText = typeof formatThaiDisplay === 'function' ? formatThaiDisplay : (v => String(v == null ? '' : v));
         const order = quickMapState.row?.order;
         const item = Number.isInteger(quickMapState.itemIndex)
           ? (order?.parsedItems || [])[quickMapState.itemIndex]
@@ -2204,7 +2317,7 @@
             }
           }
           const confirmed = selected && window.confirm(
-            `ยืนยันผูกชื่อถาวรใน Local สำหรับออเดอร์ในอนาคตที่มี Seller SKU PDF และข้อความสินค้า/ตัวเลือกตรงกันเท่านั้น?\n\nSeller SKU จาก PDF: ${sku || '(ไม่มี SKU ชัดเจน)'}\nสินค้า/ตัวเลือกจาก PDF: ${catalogPair.join(' • ') || '(ไม่มีคู่ข้อความชัดเจน)'}\nแถวทะเบียนที่เลือก: ${selectedLabel}\nชื่อภายใน: ${String(quickMapState.shortName || '').trim()}${warningNote ? '\n' + warningNote : ''}\n\nหาก SKU หรือข้อความสินค้า/ตัวเลือกเปลี่ยน ระบบจะไม่ใช้ชื่อนี้`
+            `ยืนยันผูกชื่อถาวรใน Local สำหรับออเดอร์ในอนาคตที่มี Seller SKU PDF และข้อความสินค้า/ตัวเลือกตรงกันเท่านั้น?\n\nSeller SKU จาก PDF: ${displayText(sku) || '(ไม่มี SKU ชัดเจน)'}\nสินค้า/ตัวเลือกจาก PDF: ${displayText(catalogPair.join(' • ')) || '(ไม่มีคู่ข้อความชัดเจน)'}\nแถวทะเบียนที่เลือก: ${displayText(selectedLabel)}\nชื่อภายใน: ${String(quickMapState.shortName || '').trim()}${warningNote ? '\n' + warningNote : ''}\n\nหาก SKU หรือข้อความสินค้า/ตัวเลือกเปลี่ยน ระบบจะไม่ใช้ชื่อนี้`
           );
           if (!confirmed) return;
           try {
@@ -2220,6 +2333,8 @@
             const sourceSellerSku = registryIdentityApi.extractSellerSku(order.platform, item);
             const sourceSkuRows = latestIndex[order.platform]?.sellerSkus?.get(registryMatcherApi.normalizeSku(sourceSellerSku)) || [];
             let next;
+            let replaceExistingAlias = false;
+            let replacedBeforeSummary = null;
             // Title-only fallback is not an exact PDF Seller SKU identity; it must use an explicit alias pair.
             const isDirectSingleSkuMatch = latestEvidence.status === 'found' && sourceSkuRows.length === 1 &&
               latestEvidence.candidate.productId === String(latestSelectedRow.productId || latestSelectedRow.itemId || '') &&
@@ -2231,18 +2346,40 @@
             } else {
               let confirmedConflictEntries = undefined;
               let confirmedRegistryProductName = undefined;
-              for (let attempt = 0; attempt < 3; attempt++) {
+              for (let attempt = 0; attempt < 4; attempt++) {
                 try {
                   next = registryMatcherApi.upsertManualSkuAlias(
                     latestAssignments, latestIndex, order.platform, item, latestSelectedRow,
                     quickMapState.shortName, registryIdentityApi, {
                       confirmedExplicitTarget: true,
                       confirmedConflictEntries,
-                      confirmedRegistryProductName
+                      confirmedRegistryProductName,
+                      replaceExistingAlias
                     }
                   );
                   break;
                 } catch (aliasErr) {
+                  if (aliasErr.code === 'registry_alias_already_bound') {
+                    const prevList = (aliasErr.existingAliases || []).map(a => `• ${[displayText(a.productText), displayText(a.variantText)].filter(Boolean).join(' / ') || '(ไม่มีข้อความ)'}`).join('\n');
+                    const confirmReplace = window.confirm(
+                      `แถวทะเบียนนี้ผูกข้อความไว้แล้ว (ระบบล็อก 1:1 ไม่ให้ผูกซ้อน):\n\n${displayText(selectedLabel)}\n` +
+                      `ชื่อภายในเดิม: ${aliasErr.existingShortName || '-'}\n${prevList}\n\n` +
+                      `กด "ตกลง (OK)" เพื่อแทนที่ข้อความเดิมด้วยข้อความจากใบนี้\n` +
+                      `หรือกด "ยกเลิก (Cancel)" แล้วใช้ปุ่ม "บันทึกใช้ซ้ำ (ตะกร้านี้เท่านั้น)" ด้านบนแทน`
+                    );
+                    if (!confirmReplace) return;
+                    rereadLocalNamingState({
+                      assignments: latestAssignments,
+                      registry: latestRegistry.store,
+                      message: 'ข้อมูลเปลี่ยนระหว่างยืนยัน กรุณาโหลดใหม่และตรวจชื่ออีกครั้ง'
+                    });
+                    replacedBeforeSummary = [
+                      aliasErr.existingShortName || '',
+                      ...(aliasErr.existingAliases || []).map(a => [displayText(a.productText), displayText(a.variantText)].filter(Boolean).join(' / '))
+                    ].filter(Boolean).join(' | ');
+                    replaceExistingAlias = true;
+                    continue;
+                  }
                   if (aliasErr.code === 'registry_name_conflict' && Array.isArray(aliasErr.conflictingEntries)) {
                     const previousNames = [...new Set(aliasErr.conflictingEntries.map(entry => entry.shortName))];
                     const confirmConflict = window.confirm(
@@ -2283,6 +2420,25 @@
             }
             registryMatcherApi.saveLocalAssignments(window.localStorage, next);
             setRegistryAssignments(next);
+            if (typeof recordNameHistory === 'function') {
+              if (replaceExistingAlias) {
+                recordNameHistory({
+                  action: 'replace_binding',
+                  platform: order.platform,
+                  summary: `แทนที่ข้อความเดิมบนแถวทะเบียน ${displayText(selectedLabel)}`,
+                  before: replacedBeforeSummary || null,
+                  after: `${String(quickMapState.shortName || '').trim()} | ${displayText((catalogPair || []).join(' / '))}`
+                });
+              } else {
+                recordNameHistory({
+                  action: 'add_local',
+                  platform: order.platform,
+                  summary: `ผูกข้อความเข้าแถวทะเบียน ${displayText(selectedLabel)}`,
+                  before: null,
+                  after: String(quickMapState.shortName || '').trim()
+                });
+              }
+            }
             showToast('บันทึกคู่ Seller SKU PDF + ข้อความสินค้า/ตัวเลือกกับแถวทะเบียนที่เลือกแล้ว (Local)', 'success');
             advanceReviewItem(order, quickMapState.itemIndex, nextItem => registryMatcherApi.match(latestIndex, order.platform, nextItem, next, registryIdentityApi));
           } catch (error) {
@@ -2330,6 +2486,290 @@
         }
       };
 
+      const handleResolveSkuConflict = (order, item, itemIndex, chosenName, conflictDetail) => {
+        const cleanName = String(chosenName || '').trim();
+        if (!order || !item || !cleanName) return;
+        const candidates = Array.isArray(conflictDetail?.candidates) ? conflictDetail.candidates : [];
+        const isLegacyConflict = conflictDetail?.reason === 'legacy_name_conflict';
+        if (!cloudMode && candidates.length >= 2 && !marketplaceRegistryLoadError && !registryAssignmentsError && registryAssignmentsLoaded && !marketplaceRegistryBusy && !workspaceBusy) {
+          try {
+            const latest = rereadLocalNamingState();
+            const prevStore = latest.store;
+            let nextAssignments = latest.assignments;
+            let nextRegistry = latest.store;
+            const isManualAliasSource = src => ['manual_catalog_alias', 'manual_seller_sku_alias', 'manual_alias'].includes(src);
+            const targetKeys = new Set(candidates.map(c => c.assignmentKey).filter(Boolean));
+            const targetLocalIds = new Set(candidates.map(c => c.localProductId).filter(Boolean));
+            const losingAliasCandidates = isLegacyConflict
+              ? candidates.filter(c => c.shortName !== cleanName && c.assignmentKey && c.aliasPair && isManualAliasSource(c.source))
+              : [];
+
+            let assignmentsChanged = false;
+            if (isLegacyConflict && losingAliasCandidates.length > 0 && registryMatcherApi?.removeManualSkuAlias) {
+              let working = nextAssignments;
+              for (const c of losingAliasCandidates) {
+                const updated = registryMatcherApi.removeManualSkuAlias(working, order.platform, c.assignmentKey, c.aliasPair);
+                if (updated !== working) {
+                  working = updated;
+                  assignmentsChanged = true;
+                }
+              }
+              nextAssignments = working;
+            } else if (!isLegacyConflict && targetKeys.size > 0 && registryMatcherApi?.validateAssignments) {
+              const nextEntries = (nextAssignments?.entries || []).map(entry => {
+                const key = registryMatcherApi.assignmentKey(entry);
+                if (targetKeys.has(key) && entry.shortName !== cleanName) {
+                  assignmentsChanged = true;
+                  return { ...entry, shortName: cleanName };
+                }
+                return entry;
+              });
+              if (assignmentsChanged) {
+                nextAssignments = registryMatcherApi.validateAssignments({ ...nextAssignments, entries: nextEntries });
+              }
+            }
+
+            let localChanged = false;
+            if (targetLocalIds.size > 0 && marketplaceRegistryApi?.saveStore) {
+              const nextLocal = (nextRegistry?.localProducts || []).map(product => {
+                if (targetLocalIds.has(product.id) && product.shortName !== cleanName) {
+                  localChanged = true;
+                  return { ...product, shortName: cleanName };
+                }
+                return product;
+              });
+              if (localChanged) {
+                nextRegistry = { ...nextRegistry, localProducts: nextLocal };
+              }
+            }
+
+            if (localChanged || assignmentsChanged) {
+              if (localChanged) {
+                nextRegistry = marketplaceRegistryApi.saveStore(window.localStorage, nextRegistry);
+              }
+              if (assignmentsChanged) {
+                try {
+                  nextAssignments = registryMatcherApi.saveLocalAssignments(window.localStorage, nextAssignments);
+                } catch (assignErr) {
+                  if (localChanged) {
+                    try { marketplaceRegistryApi.saveStore(window.localStorage, prevStore); } catch (rollbackErr) {}
+                  }
+                  throw assignErr;
+                }
+              }
+              if (localChanged) setMarketplaceRegistry(nextRegistry);
+              if (assignmentsChanged) setRegistryAssignments(nextAssignments);
+              recordNameHistory({
+                action: 'resolve_conflict',
+                platform: order.platform,
+                summary: `แก้ชื่อขัดกันเป็น "${cleanName}" (${formatThaiDisplay(item.text || '')})`,
+                before: candidates.map(c => c.shortName).filter(Boolean).join(' vs '),
+                after: cleanName
+              });
+              setQuickMapState(prev => ({ ...prev, shortName: cleanName }));
+              showToast(`แก้ชื่อขัดกันเป็น "${cleanName}" แล้ว`, 'success');
+              const latestIndex = registryIdentityApi.buildIndex(nextRegistry || marketplaceRegistryApi.createEmptyStore(), marketplaceRegistryApi);
+              advanceReviewItem(order, itemIndex, nextItem => registryMatcherApi.match(latestIndex, order.platform, nextItem, nextAssignments, registryIdentityApi));
+              return;
+            }
+          } catch (error) {
+            showToast('แก้ชื่อขัดกันไม่สำเร็จ: ' + error.message, 'error');
+            return;
+          }
+        }
+        setQuickMapState(prev => ({ ...prev, shortName: cleanName }));
+        showToast(`เลือกชื่อ "${cleanName}" แล้ว — กดยืนยันบันทึกหรือใช้เฉพาะ Order นี้ได้เลย`, 'info');
+      };
+
+      const handleUnbindReviewBinding = async (kind, payload) => {
+        if (cloudMode || marketplaceRegistryLoadError || registryAssignmentsError || marketplaceRegistryBusy || workspaceBusy) return;
+        const order = quickMapState.row?.order;
+        const label = formatThaiDisplay(payload?.label || payload?.shortName || '');
+        const confirmed = await requestInAppConfirm(
+          'ยืนยันปลด/ลบการผูก',
+          `${label}\n\nระบบจะไม่ลบชื่อสินค้าหลักในทะเบียนของตะกร้าอื่น`,
+          'ปลด/ลบการผูก',
+          'danger'
+        );
+        if (!confirmed) return;
+        try {
+          const latest = rereadLocalNamingState();
+          let nextAssignments = latest.assignments;
+          let nextRegistry = latest.store;
+          if (kind === 'local' && payload?.localProductId && marketplaceRegistryApi?.deleteLocalProduct) {
+            nextRegistry = marketplaceRegistryApi.saveStore(window.localStorage, marketplaceRegistryApi.deleteLocalProduct(latest.store, payload.localProductId));
+            setMarketplaceRegistry(nextRegistry);
+            recordNameHistory({
+              action: 'delete_local',
+              platform: order?.platform || payload.platform || null,
+              summary: `ลบการผูก Local: ${label}`,
+              before: payload.shortName || null,
+              after: null
+            });
+          } else if (kind === 'alias' && payload?.assignmentKey && payload?.aliasPair && registryMatcherApi?.removeManualSkuAlias) {
+            nextAssignments = registryMatcherApi.saveLocalAssignments(window.localStorage, registryMatcherApi.removeManualSkuAlias(latest.assignments, order?.platform || payload.platform, payload.assignmentKey, payload.aliasPair));
+            setRegistryAssignments(nextAssignments);
+            recordNameHistory({
+              action: 'unbind_alias',
+              platform: order?.platform || payload.platform || null,
+              summary: `ปลดการผูกจากแถวทะเบียน: ${label}`,
+              before: payload.shortName || null,
+              after: null
+            });
+          } else {
+            return;
+          }
+          showToast('ปลด/ลบการผูกเรียบร้อยแล้ว', 'success');
+          if (order && registryIdentityApi?.buildIndex) {
+            const latestIndex = registryIdentityApi.buildIndex(nextRegistry || marketplaceRegistryApi.createEmptyStore(), marketplaceRegistryApi);
+            advanceReviewItem(order, quickMapState.itemIndex, nextItem => registryMatcherApi.match(latestIndex, order.platform, nextItem, nextAssignments, registryIdentityApi));
+          }
+        } catch (error) {
+          showToast('ปลด/ลบการผูกไม่สำเร็จ: ' + error.message, 'error');
+        }
+      };
+
+      const handleUpdateLocalProduct = (product, nextShortName) => {
+        const cleanName = String(nextShortName || '').trim();
+        if (!product || !cleanName || cloudMode || marketplaceRegistryLoadError || registryAssignmentsError || marketplaceRegistryBusy || workspaceBusy || !marketplaceRegistryApi?.updateLocalProduct) return;
+        try {
+          const latest = rereadLocalNamingState();
+          const nextStore = marketplaceRegistryApi.saveStore(
+            window.localStorage,
+            marketplaceRegistryApi.updateLocalProduct(latest.store, product.id, cleanName)
+          );
+          setMarketplaceRegistry(nextStore);
+          setLocalProductDrafts(prev => {
+            const copy = { ...prev };
+            delete copy[product.id];
+            return copy;
+          });
+          recordNameHistory({
+            action: 'edit_local',
+            platform: product.platform,
+            summary: `แก้ชื่อแพ็ก ${formatThaiDisplay(product.productText)}${product.variantText ? ` / ${formatThaiDisplay(product.variantText)}` : ''}`,
+            before: product.shortName,
+            after: cleanName
+          });
+          showToast(`อัปเดตชื่อแพ็กเป็น "${cleanName}" แล้ว`, 'success');
+        } catch (error) {
+          showToast('อัปเดตชื่อแพ็กไม่สำเร็จ: ' + error.message, 'error');
+        }
+      };
+
+      const handleDeleteLocalProduct = async (product) => {
+        if (!product || cloudMode || marketplaceRegistryLoadError || registryAssignmentsError || marketplaceRegistryBusy || workspaceBusy || !marketplaceRegistryApi?.deleteLocalProduct) return;
+        const confirmed = await requestInAppConfirm(
+          'ยืนยันลบรายการที่ตั้งชื่อเอง',
+          `${formatThaiDisplay(product.productText)}${product.variantText ? ` / ${formatThaiDisplay(product.variantText)}` : ''}\nชื่อแพ็ก: ${product.shortName}\n\nการลบนี้จะไม่กระทบตะกร้าอื่น`,
+          'ลบรายการ',
+          'danger'
+        );
+        if (!confirmed) return;
+        try {
+          const latest = rereadLocalNamingState();
+          const nextStore = marketplaceRegistryApi.saveStore(
+            window.localStorage,
+            marketplaceRegistryApi.deleteLocalProduct(latest.store, product.id)
+          );
+          setMarketplaceRegistry(nextStore);
+          setLocalProductDrafts(prev => {
+            const copy = { ...prev };
+            delete copy[product.id];
+            return copy;
+          });
+          recordNameHistory({
+            action: 'delete_local',
+            platform: product.platform,
+            summary: `ลบตะกร้า ${formatThaiDisplay(product.productText)}${product.variantText ? ` / ${formatThaiDisplay(product.variantText)}` : ''}`,
+            before: product.shortName,
+            after: null
+          });
+          showToast('ลบรายการที่ตั้งชื่อเองเรียบร้อยแล้ว', 'success');
+        } catch (error) {
+          showToast('ลบรายการไม่สำเร็จ: ' + error.message, 'error');
+        }
+      };
+
+      const handleSplitRegistryAliases = async (platform, assignment) => {
+        if (!assignment || cloudMode || marketplaceRegistryLoadError || registryAssignmentsError || marketplaceRegistryBusy || workspaceBusy || !registryMatcherApi?.splitManualSkuAliasesToLocal || !marketplaceRegistryApi?.saveStore) return;
+        const count = Array.isArray(assignment.manualSkuAliases) ? assignment.manualSkuAliases.length : 0;
+        if (count <= 1) return;
+        const confirmed = await requestInAppConfirm(
+          `แยกแถวที่ผูกซ้อน ${count} ตะกร้า`,
+          `ยืนยันแยกเป็นรายการ 1:1?\nชื่อแพ็ก “${assignment.shortName}” จะถูกเก็บครบทุกรายการ รายการที่ชน SKU ซ้ำในทะเบียนจะถูกข้ามไว้เพื่อความปลอดภัย`,
+          'แยกเป็น 1:1',
+          'primary'
+        );
+        if (!confirmed) return;
+        try {
+          const latest = rereadLocalNamingState();
+          const prevStore = latest.store;
+          const latestIndex = registryIdentityApi?.buildIndex ? registryIdentityApi.buildIndex(latest.store, marketplaceRegistryApi) : null;
+          const key = registryMatcherApi.assignmentKey(assignment);
+          const result = registryMatcherApi.splitManualSkuAliasesToLocal(
+            latest.assignments, latest.store, platform, key,
+            { index: latestIndex, identityApi: registryIdentityApi }
+          );
+          const nextStore = marketplaceRegistryApi.saveStore(window.localStorage, result.store);
+          let nextAssignments;
+          try {
+            nextAssignments = registryMatcherApi.saveLocalAssignments(window.localStorage, result.assignments);
+          } catch (assignErr) {
+            try { marketplaceRegistryApi.saveStore(window.localStorage, prevStore); } catch (rollbackErr) {}
+            throw assignErr;
+          }
+          setMarketplaceRegistry(nextStore);
+          setRegistryAssignments(nextAssignments);
+          const parts = [];
+          if (result.createdCount > 0) parts.push(`แยกเป็นรายการใช้ซ้ำ ${result.createdCount}`);
+          if (result.reassignedCount > 0) parts.push(`ผูกเข้าแถวทะเบียนตรงตัว ${result.reassignedCount}`);
+          if (result.skippedCount > 0) parts.push(`ข้าม ${result.skippedCount} รายการ (SKU ซ้ำ/ขัดกัน)`);
+          const detailText = parts.length > 0 ? parts.join(' · ') : 'ไม่มีรายการเพิ่ม';
+          recordNameHistory({
+            action: 'split_aliases',
+            platform,
+            summary: `แยกแถวที่ผูกซ้อน ${count} ตะกร้า (${detailText})`,
+            before: `ผูกซ้อน ${count} ตะกร้า`,
+            after: `${assignment.shortName} (1:1)`
+          });
+          showToast(`แยกเป็น 1:1 สำเร็จ (${detailText})`, result.skippedCount > 0 ? 'warning' : 'success');
+        } catch (error) {
+          showToast('แยกเป็น 1:1 ไม่สำเร็จ: ' + error.message, 'error');
+        }
+      };
+
+      const handleUnbindRegistryRowAlias = async (platform, assignment, pair) => {
+        if (!assignment || !pair || cloudMode || marketplaceRegistryLoadError || registryAssignmentsError || marketplaceRegistryBusy || workspaceBusy || !registryMatcherApi?.removeManualSkuAlias) return;
+        const pairLabel = [formatThaiDisplay(pair.productText), formatThaiDisplay(pair.variantText)].filter(Boolean).join(' / ') || '(ไม่มีข้อความ)';
+        const confirmed = await requestInAppConfirm(
+          'ยืนยันปลดการผูก',
+          `ปลดข้อความนี้ออกจากแถวทะเบียน?\n\n${pairLabel}\nชื่อแพ็ก: ${assignment.shortName}`,
+          'ปลดการผูก',
+          'danger'
+        );
+        if (!confirmed) return;
+        try {
+          const latest = rereadLocalNamingState();
+          const key = registryMatcherApi.assignmentKey(assignment);
+          const nextAssignments = registryMatcherApi.saveLocalAssignments(
+            window.localStorage,
+            registryMatcherApi.removeManualSkuAlias(latest.assignments, platform, key, pair)
+          );
+          setRegistryAssignments(nextAssignments);
+          recordNameHistory({
+            action: 'unbind_alias',
+            platform,
+            summary: `ปลดการผูก "${pairLabel}"`,
+            before: assignment.shortName,
+            after: null
+          });
+          showToast('ปลดการผูกข้อความเรียบร้อยแล้ว', 'success');
+        } catch (error) {
+          showToast('ปลดการผูกไม่สำเร็จ: ' + error.message, 'error');
+        }
+      };
+
       const handleCreateLocalProduct = () => {
         const order = quickMapState.row?.order;
         const item = order?.parsedItems?.[quickMapState.itemIndex];
@@ -2355,8 +2795,17 @@
           const next = marketplaceRegistryApi.addLocalProduct(latest.store, product);
           marketplaceRegistryApi.saveStore(window.localStorage, next);
           setMarketplaceRegistry(next);
+          if (typeof recordNameHistory === 'function') {
+            recordNameHistory({
+              action: 'add_local',
+              platform: order.platform,
+              summary: `เพิ่มตะกร้า 1:1: ${pair[0]}${pair[1] ? ` / ${pair[1]}` : ''}`,
+              before: null,
+              after: name
+            });
+          }
           const updatedIndex = registryIdentityApi.buildIndex(next, marketplaceRegistryApi);
-          advanceReviewItem(order, quickMapState.itemIndex, nextItem => registryMatcherApi.match(updatedIndex, order.platform, nextItem, registryAssignments, registryIdentityApi));
+          advanceReviewItem(order, quickMapState.itemIndex, nextItem => registryMatcherApi.match(updatedIndex, order.platform, nextItem, latest.assignments, registryIdentityApi));
           showToast('สร้างสินค้า Local และบันทึกชื่อแล้ว', 'success');
         } catch (error) { showToast('สร้างสินค้าไม่สำเร็จ: ' + error.message, 'error'); }
       };
@@ -2390,6 +2839,15 @@
         };
         try {
           await persistRegistryAssignmentEvidence(platform, evidence, shortName);
+          if (typeof recordNameHistory === 'function') {
+            recordNameHistory({
+              action: 'add_local',
+              platform,
+              summary: `ผูก SKU ใหม่ ${sellerSku} เข้าทะเบียน ${formatThaiDisplay(selectedRow.productName || selectedRow.title || productId)}`,
+              before: null,
+              after: shortName
+            });
+          }
           showToast('ผูก SKU ใหม่เข้าทะเบียนสำเร็จ', 'success');
           setRegistryLinkSellerSku('');
           setRegistryLinkShortName('');
@@ -2767,6 +3225,13 @@
           setRegistryLinkShortName('');
           setRegistryLinkRowIndex(0);
           setNamePreview(null);
+          recordNameHistory({
+            action: 'import_names',
+            platform: null,
+            summary: `นำเข้าไฟล์ชื่อสินค้า (${namePreview.filename})`,
+            before: null,
+            after: `ทะเบียน ${namePreview.next.assignments.entries.length} · Local ${namePreview.next.registry.localProducts.length}`
+          });
           showToast('นำเข้าชื่อสินค้าแล้ว • งานที่ยังไม่พิมพ์จะใช้ชื่อชุดใหม่', 'success');
         } catch (err) { showToast('นำเข้าชื่อไม่สำเร็จ • ' + err.message, 'error'); }
       };
@@ -3474,6 +3939,13 @@
           setMarketplaceRegistryLoadError('');
           setMarketplaceRegistrySearch('');
           setMarketplaceRegistryPage(1);
+          recordNameHistory({
+            action: 'import_registry',
+            platform: expectedPlatform,
+            summary: `นำเข้าทะเบียน ${expectedPlatform} (สินค้า ${importedRegistry.summary.listedProductCount})`,
+            before: null,
+            after: `SKU/ตัวเลือก ${importedRegistry.summary.skuModelRowCount}`
+          });
           showToast('นำเข้า ' + expectedPlatform + ' แล้ว • สินค้า ' + importedRegistry.summary.listedProductCount + ' • แถว SKU/ตัวเลือก ' + importedRegistry.summary.skuModelRowCount, 'success');
         } catch (err) {
           console.error('Marketplace registry import failed', err);
@@ -4202,7 +4674,7 @@
         if (!testInput) return null;
         const match = getMatchResult(testInput, testPlatform);
         const totalQty = parseInt(testQty, 10) || 1;
-        if (match.status === 'ambiguous') return '⚠️ ตรวจสอบ SKU';
+        if (match.status === 'ambiguous') return `⚠️ ${formatConflictReason(match)}`;
         if (match.status !== 'matched' || !match.rule) return 'ไม่พบคีย์เวิร์ด';
         const baseName = match.rule.shortName.trim().replace(/\u00A0/g, ' ');
         return getAggregatedShortName(baseName, totalQty);
@@ -4311,6 +4783,19 @@
           if (registryNameStatusFilter === 'missingSku') return !String(row.sellerSku || '').trim();
           if (registryNameStatusFilter === 'duplicateSku') return hasDuplicateRegistrySku(marketplaceRegistryPlatformFilter, row);
           if (registryNameStatusFilter === 'productOnly') return row.sourceRowType === 'product_only';
+          if (registryNameStatusFilter === 'multiBound') {
+            const pid = String(row.productId || row.itemId || '').trim();
+            const rSku = String(row.sellerSku || '').trim();
+            const normRSku = rSku ? (registryMatcherApi?.normalizeSku ? registryMatcherApi.normalizeSku(rSku) : rSku.toUpperCase()) : '';
+            return (registryAssignments?.entries || []).some(entry => {
+              if (entry.platform !== marketplaceRegistryPlatformFilter || !Array.isArray(entry.manualSkuAliases) || entry.manualSkuAliases.length <= 1) return false;
+              const sameRow = String(entry.productId || '') === pid &&
+                (entry.modelId || null) === (row.modelId || null) &&
+                ((entry.modelId || null) !== null || (entry.variantName || null) === (row.variantName || null));
+              const eSku = entry.sellerSku ? (registryMatcherApi?.normalizeSku ? registryMatcherApi.normalizeSku(entry.sellerSku) : String(entry.sellerSku).toUpperCase()) : '';
+              return sameRow || (Boolean(normRSku) && eSku === normRSku);
+            });
+          }
           return true;
         });
       }, [brandScopedRegistryNamingRows, registryBrandFilter, marketplaceRegistrySearch, registryNameStatusFilter,
@@ -4385,9 +4870,24 @@
         setPreviewMode('labels');
         setActiveView('review');
       };
+      const scrollToTop = () => {
+        try {
+          if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+            window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+          }
+          if (typeof document !== 'undefined') {
+            if (document.documentElement) document.documentElement.scrollTop = 0;
+            if (document.body) document.body.scrollTop = 0;
+            const main = document.querySelector?.('.pm-main');
+            if (main && typeof main.scrollTop === 'number') main.scrollTop = 0;
+          }
+        } catch (error) {}
+      };
+      useEffect(() => { scrollToTop(); }, [activeView]);
       const navigateView = (view) => {
         setActiveView(view);
         setMobileSidebarOpen(false);
+        scrollToTop();
       };
       const toggleSidebar = () => {
         setSidebarCollapsed(current => {
@@ -4512,145 +5012,286 @@
             </div>
           )}
 
+          {confirmModal && (
+            <div data-pm-inapp-confirm className="pm-quick-map-backdrop no-print" role="dialog" aria-modal="true" aria-labelledby="pm-confirm-title">
+              <div className="pm-quick-map-panel !max-w-md !w-[min(440px,92vw)]">
+                <h3 id="pm-confirm-title" className="text-base font-black text-[#25234a]">{confirmModal.title}</h3>
+                <p className="mt-2 text-xs font-semibold text-[#5d5a7a] whitespace-pre-line leading-5 break-words">{confirmModal.message}</p>
+                <div className="mt-5 flex justify-end gap-2">
+                  <button type="button" className="pm-ghost-btn" onClick={() => closeConfirmModal(false)}>ยกเลิก</button>
+                  <button type="button" className={confirmModal.tone === 'danger' ? 'pm-danger-btn !font-extrabold' : 'pm-primary-btn'} onClick={() => closeConfirmModal(true)}>{confirmModal.confirmLabel}</button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <datalist id="pm-internal-name-options">{[...new Set([...(registryAssignments?.entries || []).map(entry => entry.shortName), ...(marketplaceRegistry?.localProducts || []).map(product => product.shortName)].filter(Boolean))].map(name=><option key={name} value={name} />)}</datalist>
+
           {quickMapState.open && (
-            <div ref={quickMapDialogRef} data-pm-quick-mapping className="pm-quick-map-backdrop no-print" role="dialog" aria-modal="true" aria-label="ตรวจและแก้ Exception">
+            <div ref={quickMapDialogRef} data-pm-quick-mapping className="pm-quick-map-backdrop no-print" role="dialog" aria-modal="true" aria-label="ตรวจใบที่ต้องแก้ไข">
               <div tabIndex={-1} className="pm-quick-map-panel !max-w-6xl !w-[min(1180px,96vw)]">
                 <div className="flex items-start justify-between gap-3">
-                  <div><div className="pm-section-kicker">Exception Review</div><h3 className="text-lg font-black text-slate-900 mt-1">ตรวจใบจริง แล้วตัดสินใจเฉพาะ Order นี้</h3><p className="text-xs font-semibold text-slate-400 mt-1">การยืนยัน/แก้เฉพาะ Order จะไม่สร้าง Shared Mapping อัตโนมัติ</p></div>
+                  <div>
+                    <div className="pm-section-kicker">ตรวจใบที่ต้องแก้ไข</div>
+                    <h3 className="text-lg font-black text-[#25234a] mt-1">ตรวจใบจริง แล้วตั้งชื่อสำหรับใบปะหน้านี้</h3>
+                    <p className="text-xs font-semibold text-[#5d5a7a] mt-1">ทางเลือกหลักคือบันทึกใช้ซ้ำเฉพาะตะกร้านี้ (1:1) โดยไม่กระทบตะกร้าอื่น</p>
+                  </div>
                   <button onClick={()=>setQuickMapState({ open:false, row:null, keyword:'', shortName:'' })} className="pm-icon-btn" title="ปิด" aria-label="ปิด">×</button>
                 </div>
                 <div className="mt-4 grid lg:grid-cols-[minmax(0,1.05fr)_minmax(380px,.95fr)] gap-4">
-                  <div data-pm-review-original-pdf className="min-w-0 rounded-2xl border border-slate-200 bg-slate-100 overflow-hidden">
-                    <div className="px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-3"><div><div className="text-[9px] font-black uppercase tracking-[.12em] text-slate-400">ใบต้นฉบับ</div><div className="text-xs font-black text-slate-800 mt-0.5">{quickMapState.row?.order?.sourceFileName || 'PDF ต้นทาง'}{quickMapState.row?.order?.sourcePage ? ` • หน้า ${quickMapState.row.order.sourcePage}` : ''}</div></div><span className="text-[10px] font-bold text-blue-600">ภาพก่อน PackMaster เขียนทับ</span></div>
-                    {(quickMapState.row?.order?.pdfImage || quickMapState.row?.order?.pdfBlobKey) ? <div className="max-h-[72vh] overflow-auto p-3"><OrderPreviewImage order={quickMapState.row.order} alt="ใบออเดอร์ต้นฉบับ" className="w-full h-auto rounded-xl shadow-sm bg-white" /></div> : <div className="min-h-[320px] flex items-center justify-center p-6 text-center text-xs font-bold text-slate-400">ไม่มีภาพ PDF ต้นฉบับใน Order นี้</div>}
+                  <div data-pm-review-original-pdf className="min-w-0 rounded-2xl border border-[#ddd8f5] bg-[#f6f3fc] overflow-hidden">
+                    <div className="px-4 py-3 bg-white border-b border-[#e8e3f7] flex items-center justify-between gap-3"><div><div className="text-[11px] font-bold text-[#7c7899]">ใบต้นฉบับ</div><div className="text-xs font-black text-[#25234a] mt-0.5">{quickMapState.row?.order?.sourceFileName || 'PDF ต้นทาง'}{quickMapState.row?.order?.sourcePage ? ` • หน้า ${quickMapState.row.order.sourcePage}` : ''}</div></div><span className="text-[11px] font-bold text-[#5b4bd6]">ภาพก่อน PackMaster เขียนทับ</span></div>
+                    {(quickMapState.row?.order?.pdfImage || quickMapState.row?.order?.pdfBlobKey) ? <div className="max-h-[72vh] overflow-auto p-3"><OrderPreviewImage order={quickMapState.row.order} alt="ใบออเดอร์ต้นฉบับ" className="w-full h-auto rounded-xl shadow-sm bg-white" /></div> : <div className="min-h-[320px] flex items-center justify-center p-6 text-center text-xs font-bold text-[#7c7899]">ไม่มีภาพ PDF ต้นฉบับใน Order นี้</div>}
                   </div>
-                  <div className="min-w-0 max-h-[76vh] overflow-y-auto pr-1">
-                    <div className="rounded-xl border border-blue-100 bg-blue-50/55 p-3"><div className="text-[9px] uppercase tracking-[.12em] font-black text-blue-500">Order</div><div className="mt-1 font-mono text-xs font-black text-blue-950 break-all">{quickMapState.row?.order?.tracking || quickMapState.row?.order?.orderId || 'Exception'}</div><div data-pm-source-reference className="mt-2 text-[10px] font-bold text-blue-700/70">Source: {quickMapState.row?.order?.sourceFileName || '-'}{quickMapState.row?.order?.sourcePage ? ` • หน้า ${quickMapState.row.order.sourcePage}` : ''}</div></div>
-                    {(quickMapState.row?.types || []).some(type => type === 'REVIEW_SKU' || type === 'UNMAPPED') && <div className="mt-3 rounded-xl border border-blue-200 bg-white p-3">
-                      <p className="mb-2 text-xs font-bold text-slate-700 break-words">รายการที่กำลังตั้งชื่อ: {quickMapState.sourceText || 'ไม่พบข้อความสินค้า'}</p>
-                      <label htmlFor="pm-quick-map-internal-name" className="pm-label">ชื่อภายใน / ผลลัพธ์ที่จะพิมพ์</label><input id="pm-quick-map-internal-name" autoFocus list="pm-internal-name-options" value={quickMapState.shortName} onChange={(e)=>setQuickMapState(prev=>({ ...prev, shortName:e.target.value, chooserFilledShortName:false }))} placeholder="ระบุชื่อภายในที่ตรวจสอบแล้ว" className="pm-input text-base font-black" />
-                      <datalist id="pm-internal-name-options">{[...new Set((registryAssignments?.entries || []).map(entry => entry.shortName))].map(name=><option key={name} value={name} />)}</datalist>
-                      {!cloudMode && <><button type="button" className="pm-secondary-btn mt-2 w-full justify-center" onClick={handleCreateLocalProduct} disabled={!quickMapState.shortName.trim() || Boolean(quickMapState.selectedRegistryRowKey) || Boolean(registryAssignmentsError) || !registryAssignmentsLoaded || marketplaceRegistryBusy || workspaceBusy}>สร้างสินค้าใหม่ใน Local จากรายการนี้</button><p className="mt-2 text-xs text-slate-700">หากเป็นสินค้าใหม่ ให้ใส่ชื่อภายในแล้วกดสร้างได้เลย{quickMapState.selectedRegistryRowKey ? ' · หากเลือกทะเบียนเดิมไว้ ให้กดล้างแถวที่เลือกด้านล่างก่อน' : ''}</p></>}
-                    </div>}
-                    <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3">
-                      <div className="text-sm font-bold text-slate-900">สินค้า {quickMapState.row?.order?.parsedItems?.length || 0} รายการ · จำนวนรวม {(quickMapState.row?.order?.parsedItems || []).reduce((sum, item, index) => sum + Number(reviewOverridesApi ? reviewOverridesApi.getEffectiveItemQty(quickMapState.row.order, item, index) : item.qty || 0), 0)} ชิ้น</div>
-                      <div className="mt-2 space-y-2">{(quickMapState.row?.order?.parsedItems || []).map((item, index) => {
-                        const override = reviewOverridesApi?.getManualSkuOverride(quickMapState.row.order, item.text, index);
-                        const match = getMatchResult(item, quickMapState.row.order.platform);
-                        const name = override?.shortName || (match.status === 'matched' ? match.rule?.shortName : '');
-                        return <button type="button" key={index} aria-pressed={quickMapState.itemIndex === index} className={`block w-full rounded-lg border p-3 text-left ${quickMapState.itemIndex === index ? 'border-blue-600 bg-blue-50' : 'border-slate-200'}`} onClick={() => setQuickMapState(prev => ({ ...prev, sourceText: String(item.text || '').trim(), itemIndex: index, selectedRegistryRowKey: '', registrySearch: '', shortName: '', chooserFilledShortName: false, suggestions: [] }))}>
-                          <span className="block text-xs font-bold text-slate-900 break-words">{item.text || `รายการ ${index + 1}`}</span>
-                          <span className="mt-1 block text-xs text-slate-700">จำนวน {reviewOverridesApi ? reviewOverridesApi.getEffectiveItemQty(quickMapState.row.order, item, index) : item.qty} · {name || 'ยังไม่ตั้งชื่อ'}</span>
-                        </button>;
-                      })}</div>
-                    </div>
-                    {quickMapState.sourceText && <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3"><div className="text-[9px] font-black uppercase tracking-[.1em] text-slate-400">ข้อความสินค้าจากใบจริง</div><div className="mt-1 text-xs font-bold leading-5 text-slate-700 break-words">{reviewKeywordSuggestionsApi?.formatReviewDisplayText ? reviewKeywordSuggestionsApi.formatReviewDisplayText(quickMapState.sourceText) : quickMapState.sourceText}</div></div>}
-
-                    {marketplaceCatalogIndex?.[quickMapState.row?.order?.platform]?.captureDate && (
-                      <div data-pm-registry-evidence className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                        <div className="text-xs font-black text-slate-800">ตรวจ Seller SKU จากทะเบียน {quickMapState.row?.order?.platform}</div>
-                        <div className="mt-1 text-[10px] text-slate-500 font-semibold">ใช้ Seller SKU ตรงตัวและชื่อภายในที่ยืนยันแล้วเท่านั้น • ไม่มี Keyword fallback</div>
-                        <div className="mt-2 space-y-2">
-                          {(quickMapState.row?.order?.parsedItems || []).map((item, index) => {
-                            const evidence = registryIdentityApi.resolve(marketplaceCatalogIndex, quickMapState.row.order.platform, item);
-                            return <div key={index} className="rounded-lg bg-white border border-slate-200 p-2.5">
-                              <div className="text-[10px] font-bold text-slate-500">รายการ {index + 1} • {item.text}</div>
-                              {evidence.status === 'found' ? <div className="mt-1 text-xs font-black text-blue-800">พบในทะเบียน: {evidence.candidate.productName || evidence.candidate.productId} • Seller SKU {evidence.candidate.sellerSku}</div>
-                                : evidence.status === 'ambiguous' ? <div className="mt-1 text-xs font-bold text-amber-700">Seller SKU ซ้ำ {evidence.candidateCount} รายการ • ต้องตรวจด้วยคน</div>
-                                : evidence.status === 'not_found' ? <div className="mt-1 text-xs font-bold text-amber-700">ไม่พบ Seller SKU ในทะเบียน • เลือกผูกชื่อในทะเบียนด้านล่างหรือใช้ชื่อเฉพาะ Order นี้</div>
-                                : <div className="mt-1 text-xs font-semibold text-slate-500">ไม่มี Seller SKU ที่แยกได้อย่างชัดเจน • ไม่เดาชื่อสินค้า</div>}
-                            </div>;
-                          })}
-                        </div>
+                  <div className="min-w-0 max-h-[76vh] overflow-y-auto pr-1 space-y-3">
+                    {/* Section 1: Order + Cause + Active bindings */}
+                    <div className="space-y-2.5">
+                      <div className="rounded-2xl border border-[#dcd6f7] bg-[#f5f2ff] p-3">
+                        <div className="text-[11px] font-bold text-[#5b4bd6]">เลขออเดอร์ / แทร็กกิ้ง</div>
+                        <div className="mt-0.5 font-mono text-xs font-black text-[#25234a] break-all">{quickMapState.row?.order?.tracking || quickMapState.row?.order?.orderId || 'รายการที่ต้องตรวจ'}</div>
+                        <div data-pm-source-reference className="mt-1 text-[11px] font-semibold text-[#5d5a7a]">ไฟล์ต้นทาง: {quickMapState.row?.order?.sourceFileName || '-'}{quickMapState.row?.order?.sourcePage ? ` • หน้า ${quickMapState.row.order.sourcePage}` : ''}</div>
                       </div>
+
+                      {(() => {
+                        const activeOrder = quickMapState.row?.order;
+                        const activeItem = activeOrder?.parsedItems?.[quickMapState.itemIndex];
+                        if (!activeOrder || !activeItem) return null;
+                        const activeMatch = getMatchResult(activeItem, activeOrder.platform);
+                        if (activeMatch.status !== 'ambiguous') return null;
+                        const detail = activeMatch.conflictDetail || { reason: activeMatch.reason, summary: formatConflictReason(activeMatch), candidates: [] };
+                        const uniqueCandidates = [...new Map((detail.candidates || []).filter(c => c?.shortName).map(c => [c.shortName, c])).values()];
+                        return (
+                          <div data-pm-conflict-detail className="rounded-2xl border border-amber-300 bg-amber-50 p-3.5">
+                            <div className="text-xs font-black text-amber-900">สาเหตุที่ต้องตรวจสอบ SKU</div>
+                            <div className="mt-1 text-xs font-bold text-amber-900 break-words leading-5">{detail.summary || formatConflictReason(activeMatch)}</div>
+                            {uniqueCandidates.length >= 2 && (
+                              <div className="mt-2.5 flex flex-wrap gap-2">
+                                {uniqueCandidates.map((candidate, idx) => (
+                                  <button
+                                    key={`${candidate.shortName}-${idx}`}
+                                    type="button"
+                                    data-pm-resolve-conflict={candidate.shortName}
+                                    onClick={() => handleResolveSkuConflict(activeOrder, activeItem, quickMapState.itemIndex, candidate.shortName, detail)}
+                                    className="pm-secondary-btn !min-h-[34px] !px-3.5 !text-xs !font-extrabold !border-amber-400 !bg-white hover:!bg-amber-100 !text-amber-950"
+                                  >
+                                    ใช้ชื่อ “{candidate.shortName}”
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+
+                      {(() => {
+                        const activeOrder = quickMapState.row?.order;
+                        const activeItem = activeOrder?.parsedItems?.[quickMapState.itemIndex];
+                        if (!activeOrder || !activeItem || cloudMode) return null;
+                        const activeMatch = getMatchResult(activeItem, activeOrder.platform);
+                        const bindings = [];
+                        const seen = new Set();
+                        const pushBinding = (b) => {
+                          const k = `${b.kind}:${b.localProductId || b.assignmentKey}:${b.aliasPair?.productText || ''}:${b.aliasPair?.variantText || ''}`;
+                          if (seen.has(k)) return;
+                          seen.add(k);
+                          bindings.push(b);
+                        };
+                        if (activeMatch.identityType === 'local_product' && activeMatch.assignment?.localProductId) {
+                          const lp = (marketplaceRegistry?.localProducts || []).find(p => p.id === activeMatch.assignment.localProductId);
+                          if (lp) pushBinding({ kind: 'local', localProductId: lp.id, shortName: lp.shortName, label: `บันทึกใช้ซ้ำ (ตะกร้านี้): ${formatThaiDisplay(lp.productText)}${lp.variantText ? ` / ${formatThaiDisplay(lp.variantText)}` : ''} → ${lp.shortName}` });
+                        }
+                        if (['manual_catalog_alias', 'manual_seller_sku_alias'].includes(activeMatch.identityType) && activeMatch.assignment && activeMatch.matchedAliasPair) {
+                          const aKey = registryMatcherApi.assignmentKey(activeMatch.assignment);
+                          pushBinding({ kind: 'alias', platform: activeOrder.platform, assignmentKey: aKey, aliasPair: activeMatch.matchedAliasPair, shortName: activeMatch.assignment.shortName, label: `ผูกไว้กับทะเบียนเดิม: ${formatThaiDisplay(activeMatch.matchedAliasPair.productText)}${activeMatch.matchedAliasPair.variantText ? ` / ${formatThaiDisplay(activeMatch.matchedAliasPair.variantText)}` : ''} → ${activeMatch.assignment.shortName}` });
+                        }
+                        for (const c of (activeMatch.conflictDetail?.candidates || [])) {
+                          if (c.localProductId) {
+                            const lp = (marketplaceRegistry?.localProducts || []).find(p => p.id === c.localProductId);
+                            if (lp) pushBinding({ kind: 'local', localProductId: lp.id, shortName: lp.shortName, label: `บันทึกใช้ซ้ำ (ตะกร้านี้): ${formatThaiDisplay(lp.productText)}${lp.variantText ? ` / ${formatThaiDisplay(lp.variantText)}` : ''} → ${lp.shortName}` });
+                          }
+                          if (c.assignmentKey && c.aliasPair) {
+                            pushBinding({ kind: 'alias', platform: activeOrder.platform, assignmentKey: c.assignmentKey, aliasPair: c.aliasPair, shortName: c.shortName, label: `ผูกไว้กับทะเบียนเดิม: ${formatThaiDisplay(c.aliasPair.productText)}${c.aliasPair.variantText ? ` / ${formatThaiDisplay(c.aliasPair.variantText)}` : ''} → ${c.shortName}` });
+                          }
+                        }
+                        if (bindings.length === 0) return null;
+                        return (
+                          <div data-pm-review-active-bindings className="rounded-2xl border border-[#ddd8f5] bg-[#faf9fe] p-3">
+                            <div className="text-xs font-black text-[#25234a] mb-2">การผูกที่กำลังมีผลกับรายการนี้ ({bindings.length})</div>
+                            <div className="space-y-2">
+                              {bindings.map((b, i) => (
+                                <div key={i} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e6e1f7] bg-white px-3 py-2">
+                                  <span className="text-[12px] font-semibold text-[#3d3a63] break-words min-w-0 flex-1">{b.label}</span>
+                                  <button type="button" data-pm-unbind-binding onClick={() => handleUnbindReviewBinding(b.kind, b)} className="pm-danger-btn !min-h-[30px] !px-3 !text-[11px] shrink-0">ปลด/ลบการผูก</button>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+
+                    {/* Section 2: Item selector + Packing name input + 2-button primary row */}
+                    <div className="rounded-2xl border border-[#ddd8f5] bg-white p-3.5 space-y-3">
+                      <div>
+                        <div className="text-xs font-bold text-[#25234a] mb-2">สินค้า {quickMapState.row?.order?.parsedItems?.length || 0} รายการ · จำนวนรวม {(quickMapState.row?.order?.parsedItems || []).reduce((sum, item, index) => sum + Number(reviewOverridesApi ? reviewOverridesApi.getEffectiveItemQty(quickMapState.row.order, item, index) : item.qty || 0), 0)} ชิ้น</div>
+                        <div className="space-y-2">{(quickMapState.row?.order?.parsedItems || []).map((item, index) => {
+                          const override = reviewOverridesApi?.getManualSkuOverride(quickMapState.row.order, item.text, index);
+                          const match = getMatchResult(item, quickMapState.row.order.platform);
+                          const statusLabel = override?.shortName
+                            ? override.shortName
+                            : (match.status === 'matched' ? match.rule?.shortName : match.status === 'ambiguous' ? '⚠️ ตรวจสอบ SKU' : 'ยังไม่ตั้งชื่อ');
+                          const isAmb = !override && match.status === 'ambiguous';
+                          const displayItemText = reviewKeywordSuggestionsApi?.formatReviewDisplayText ? reviewKeywordSuggestionsApi.formatReviewDisplayText(item.text || '') : (item.text || '');
+                          return <button type="button" key={index} aria-pressed={quickMapState.itemIndex === index} className={`block w-full rounded-xl border p-2.5 text-left transition ${quickMapState.itemIndex === index ? 'border-[#5b4bd6] bg-[#f4f1ff]' : 'border-[#e6e1f7] bg-white hover:bg-[#faf9fe]'}`} onClick={() => setQuickMapState(prev => ({ ...prev, sourceText: String(item.text || '').trim(), itemIndex: index, selectedRegistryRowKey: '', registrySearch: '', shortName: '', chooserFilledShortName: false, suggestions: [] }))}>
+                            <span className="block text-xs font-bold text-[#25234a] break-words">{displayItemText || `รายการ ${index + 1}`}</span>
+                            <span className={`mt-1 block text-xs font-semibold ${isAmb ? 'text-amber-800' : 'text-[#5d5a7a]'}`}>จำนวน {reviewOverridesApi ? reviewOverridesApi.getEffectiveItemQty(quickMapState.row.order, item, index) : item.qty} · {statusLabel}</span>
+                          </button>;
+                        })}</div>
+                      </div>
+
+                      {(quickMapState.row?.types || []).some(type => type === 'REVIEW_SKU' || type === 'UNMAPPED') && (() => {
+                        const activeOrder = quickMapState.row?.order;
+                        const activeItem = activeOrder?.parsedItems?.[quickMapState.itemIndex];
+                        const activeEvidence = (!cloudMode && activeOrder && activeItem && marketplaceCatalogIndex && registryIdentityApi)
+                          ? registryIdentityApi.resolve(marketplaceCatalogIndex, activeOrder.platform, activeItem)
+                          : null;
+                        const activeMatch = (activeOrder && activeItem) ? getMatchResult(activeItem, activeOrder.platform) : null;
+                        const activeSku = (activeOrder && activeItem && registryIdentityApi) ? registryIdentityApi.extractSellerSku(activeOrder.platform, activeItem) : '';
+                        const hasBrandNewSku = Boolean(activeSku && activeEvidence?.status === 'not_found');
+                        const blockedByExistingMatch = Boolean(activeMatch && (activeMatch.status === 'matched' || (activeMatch.status === 'ambiguous' && !hasBrandNewSku)));
+                        const blockedByRegistry = Boolean(activeEvidence && activeEvidence.status !== 'not_found');
+                        const localSaveDisabledReason = blockedByExistingMatch
+                          ? 'รายการนี้มีการผูกหรือชื่อขัดแย้งอยู่แล้ว — เลือกชื่อที่ถูกด้านบนหรือปลดการผูกก่อน'
+                          : blockedByRegistry
+                          ? 'รายการนี้ตรงกับแถวในทะเบียนเดิมแล้ว — ใช้ “ผูกกับแถวทะเบียนเดิม (ขั้นสูง)” ด้านล่าง'
+                          : quickMapState.selectedRegistryRowKey
+                          ? 'หากต้องการบันทึกแยกอิสระ ให้ล้างแถวทะเบียนที่เลือกไว้ด้านล่างก่อน'
+                          : '';
+                        const canSaveLocal = !cloudMode && Boolean(quickMapState.shortName.trim()) && !localSaveDisabledReason && !registryAssignmentsError && registryAssignmentsLoaded && !marketplaceRegistryBusy && !workspaceBusy;
+                        return (
+                          <div className="pt-2 border-t border-[#eeeaf9]">
+                            <label htmlFor="pm-quick-map-internal-name" className="pm-label">ชื่อแพ็ก / ผลลัพธ์ที่จะพิมพ์บนใบปะหน้า</label>
+                            <input id="pm-quick-map-internal-name" autoFocus list="pm-internal-name-options" value={quickMapState.shortName} onChange={(e)=>setQuickMapState(prev=>({ ...prev, shortName:e.target.value, chooserFilledShortName:false }))} placeholder="เช่น Hoya 5 ห่อ" className="pm-input text-base font-black" />
+                            <div className="mt-2.5 grid sm:grid-cols-2 gap-2">
+                              {!cloudMode && <button type="button" data-pm-save-local-primary className="pm-primary-btn w-full justify-center" onClick={handleCreateLocalProduct} disabled={!canSaveLocal}>บันทึกใช้ซ้ำ (ตะกร้านี้เท่านั้น)</button>}
+                              <button type="button" className={`${cloudMode ? 'pm-primary-btn sm:col-span-2' : 'pm-secondary-btn'} w-full justify-center`} onClick={handleApplyQuickOrderName} disabled={!quickMapState.shortName.trim()}>แก้เฉพาะใบนี้ใบเดียว</button>
+                            </div>
+                            {!cloudMode && (
+                              <p className={`mt-2 text-[11px] font-semibold leading-5 ${localSaveDisabledReason ? 'text-amber-800' : 'text-[#5d5a7a]'}`}>
+                                {localSaveDisabledReason || 'เลือกหรือพิมพ์ชื่อแพ็กปลายทาง แล้วกด “บันทึกใช้ซ้ำ (ตะกร้านี้เท่านั้น)” เพื่อใช้กับตะกร้านี้โดยไม่กระทบตะกร้าอื่น'}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </div>
+
+                    {/* Section 3: Advanced collapsible registry chooser & SKU/Qty confirmations */}
+                    {(quickMapState.row?.types || []).some(type => type === 'REVIEW_SKU' || type === 'UNMAPPED') && (
+                      <details className="rounded-2xl border border-[#ddd8f5] bg-white overflow-hidden">
+                        <summary className="cursor-pointer px-4 py-3 text-xs font-extrabold text-[#4535b8] bg-[#f7f4ff] hover:bg-[#efeaff] select-none">ผูกกับแถวทะเบียนเดิม (ขั้นสูง)</summary>
+                        <div className="p-3 space-y-3">
+                          {marketplaceCatalogIndex?.[quickMapState.row?.order?.platform]?.captureDate && (
+                            <div data-pm-registry-evidence className="rounded-xl border border-[#e6e1f7] bg-[#faf9fe] p-3">
+                              <div className="text-xs font-black text-[#25234a]">ตรวจ Seller SKU จากทะเบียน {quickMapState.row?.order?.platform}</div>
+                              <div className="mt-1 text-[11px] text-[#5d5a7a] font-semibold">ระบบตรวจจาก Seller SKU และชื่อที่ยืนยันไว้เท่านั้น (ไม่เดาจากคำใกล้เคียง)</div>
+                              <div className="mt-2 space-y-2">
+                                {(quickMapState.row?.order?.parsedItems || []).map((item, index) => {
+                                  const evidence = registryIdentityApi.resolve(marketplaceCatalogIndex, quickMapState.row.order.platform, item);
+                                  return <div key={index} className="rounded-lg bg-white border border-[#e6e1f7] p-2.5">
+                                    <div className="text-[11px] font-bold text-[#5d5a7a]">รายการ {index + 1} • {formatThaiDisplay(item.text)}</div>
+                                    {evidence.status === 'found' ? <div className="mt-1 text-xs font-black text-[#4535b8]">พบในทะเบียน: {evidence.candidate.productName || evidence.candidate.productId} • SKU {evidence.candidate.sellerSku}</div>
+                                      : evidence.status === 'ambiguous' ? <div className="mt-1 text-xs font-bold text-amber-800">Seller SKU ซ้ำ {evidence.candidateCount} รายการ • ต้องตรวจด้วยคน</div>
+                                      : evidence.status === 'not_found' ? <div className="mt-1 text-xs font-bold text-amber-800">ไม่พบ Seller SKU ในทะเบียน • แนะนำบันทึกใช้ซ้ำ (ตะกร้านี้เท่านั้น)</div>
+                                      : <div className="mt-1 text-xs font-semibold text-[#5d5a7a]">ไม่มี Seller SKU ที่แยกได้ชัดเจน</div>}
+                                  </div>;
+                                })}
+                              </div>
+                            </div>
+                          )}
+
+                          <div data-pm-review-registry-chooser className="rounded-xl border border-[#d6cff7] bg-[#f5f2ff] p-3">
+                            <p className="mb-2 text-xs font-semibold text-[#25234a]">เลือกแถวในทะเบียนเมื่อต้องการผูกข้อความจาก PDF เข้ากับสินค้าในทะเบียนเดิม (ระบบล็อก 1:1 — หากแถวเดิมผูกไว้แล้วจะถามยืนยันแทนที่)</p>
+                            {quickMapSuggestions.length > 0 && <div className="mb-3"><div className="text-xs font-bold text-[#25234a]">ทะเบียนที่อาจเกี่ยวข้อง</div><p className="text-[11px] text-[#5d5a7a]">คำคล้ายกันเท่านั้น กรุณาตรวจขนาดแพ็กและตัวเลือกกับใบจริงก่อนเลือก</p>{quickMapSuggestions.map(({ row, terms, packConflict }) => <button type="button" key={getQuickMapRegistryRowKey(quickMapRegistryPlatform, row)} className="mt-2 block w-full rounded-lg border border-[#d6cff7] bg-white p-3 text-left text-xs" onClick={() => {
+                              const savedAssignment = getRegistryRowAssignment(quickMapRegistryPlatform, row);
+                              setQuickMapState(prev => ({ ...prev, selectedRegistryRowKey: getQuickMapRegistryRowKey(quickMapRegistryPlatform, row), shortName: savedAssignment?.shortName || (prev.chooserFilledShortName ? '' : prev.shortName), chooserFilledShortName: Boolean(savedAssignment) }));
+                            }}><span className="block font-bold">{row.productName || row.title}</span><span className="block">ตัวเลือก: {row.variantName || 'ไม่ได้ระบุ'} · SKU: {row.sellerSku || 'ไม่มี'}</span><span className="block">คำที่ตรง: {terms.slice(0, 4).join(', ')}</span>{packConflict && <span className="block font-bold text-amber-800">จำนวนแพ็กอาจไม่ตรง กรุณาตรวจใบจริง</span>}</button>)}</div>}
+                            <label htmlFor="pm-review-registry-search" className="text-xs font-black text-[#25234a]">ค้นหาสินค้าในทะเบียน {quickMapRegistryPlatform || ''}</label>
+                            <input id="pm-review-registry-search" className="pm-input mt-2 w-full" placeholder="ค้นหาชื่อสินค้า ตัวเลือก หรือ SKU" value={quickMapState.registrySearch || ''} onChange={e => { const value = e.target.value; setQuickMapState(prev => ({ ...prev, registrySearch: value })); }} />
+                            <div className="mt-2 max-h-60 overflow-y-auto rounded-xl border border-[#e6e1f7] bg-white" role="group" aria-label="ผลการค้นหาสินค้า">
+                              {quickMapRegistryRows.filter(candidate => {
+                                const words = String(quickMapState.registrySearch || '').trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+                                const haystack = [candidate.productName, candidate.title, candidate.variantName, candidate.sellerSku, candidate.productId, candidate.itemId].join(' ').toLocaleLowerCase();
+                                return words.every(word => haystack.includes(word));
+                              }).map(candidate => {
+                                const rowKey = getQuickMapRegistryRowKey(quickMapRegistryPlatform, candidate);
+                                const selected = rowKey === quickMapState.selectedRegistryRowKey;
+                                const savedName = getRegistryRowSavedNames(quickMapRegistryPlatform, candidate).join(' / ');
+                                return <button type="button" key={rowKey} aria-pressed={selected} className={`block w-full border-b border-[#f0ecf9] p-3 text-left hover:bg-[#f7f4ff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#5b4bd6] ${selected ? 'bg-[#efeaff] ring-2 ring-inset ring-[#5b4bd6]' : ''}`} onClick={() => {
+                                  const savedAssignment = getRegistryRowAssignment(quickMapRegistryPlatform, candidate);
+                                  setQuickMapState(prev => ({ ...prev, selectedRegistryRowKey: rowKey, shortName: savedAssignment?.shortName || (prev.chooserFilledShortName ? '' : prev.shortName), chooserFilledShortName: Boolean(savedAssignment) }));
+                                }}>
+                                  <span className="block text-sm font-bold text-[#25234a] break-words">{candidate.productName || candidate.title || 'ไม่ระบุชื่อสินค้า'}</span>
+                                  <span className="mt-1 block text-xs text-[#5d5a7a] break-words">ตัวเลือก: {candidate.variantName || 'ไม่ได้ระบุ'} · SKU: {candidate.sellerSku || 'ไม่มี'}</span>
+                                  <span className="mt-1 block text-xs text-[#5d5a7a]">ชื่อในคลัง: {savedName || 'ยังไม่ได้ตั้งชื่อ'}</span>
+                                  <span className="mt-1 block text-[11px] text-[#7c7899]">Product ID: {candidate.productId || candidate.itemId || '-'}</span>
+                                </button>;
+                              })}
+                              {!quickMapRegistryRows.some(candidate => String(quickMapState.registrySearch || '').trim().toLocaleLowerCase().split(/\s+/).filter(Boolean).every(word => [candidate.productName, candidate.title, candidate.variantName, candidate.sellerSku, candidate.productId, candidate.itemId].join(' ').toLocaleLowerCase().includes(word))) && <p className="p-3 text-sm text-[#5d5a7a]">ไม่พบสินค้า ลองค้นด้วยคำอื่น</p>}
+                            </div>
+                            <label htmlFor="pm-review-registry-row" className="sr-only">เลือกแถวทะเบียน</label>
+                            <select id="pm-review-registry-row" value={quickMapState.selectedRegistryRowKey || ''}
+                              onChange={event => {
+                                const selectedRegistryRowKey = event.target.value;
+                                const selectedRow = quickMapRegistryRows.find(candidate =>
+                                  getQuickMapRegistryRowKey(quickMapRegistryPlatform, candidate) === selectedRegistryRowKey) || null;
+                                const savedAssignment = selectedRow
+                                  ? getRegistryRowAssignment(quickMapRegistryPlatform, selectedRow)
+                                  : null;
+                                setQuickMapState(prev => ({
+                                  ...prev,
+                                  selectedRegistryRowKey,
+                                  shortName: savedAssignment?.shortName || (prev.chooserFilledShortName ? '' : prev.shortName),
+                                  chooserFilledShortName: Boolean(savedAssignment)
+                                }));
+                              }} className="sr-only" tabIndex={-1} aria-hidden="true">
+                              <option value="">ยังไม่ได้เลือกแถวทะเบียน</option>
+                              {quickMapRegistryRows.map(candidate => {
+                                const productId = candidate.productId || candidate.itemId || '';
+                                const displayName = candidate.productName || candidate.title || 'ไม่ระบุชื่อสินค้า';
+                                const rowKey = getQuickMapRegistryRowKey(quickMapRegistryPlatform, candidate);
+                                return <option key={rowKey} value={rowKey}>
+                                  {displayName} • Product ID {productId}{candidate.modelId ? ` • Model ${candidate.modelId}` : ''}{candidate.variantName ? ` • ${candidate.variantName}` : ''} • SKU {candidate.sellerSku || 'ไม่มี'}
+                                </option>;
+                              })}
+                            </select>
+                            {quickMapSelectedRegistryRow && <div className="mt-2 text-[11px] font-bold text-[#25234a]">
+                              <div>เลือกแล้ว: {quickMapSelectedRegistryRow.productName || quickMapSelectedRegistryRow.title} · ตัวเลือก: {quickMapSelectedRegistryRow.variantName || 'ไม่ได้ระบุ'} · Product ID: {quickMapSelectedRegistryRow.productId || quickMapSelectedRegistryRow.itemId}</div>
+                              {getRegistryRowSavedNames(quickMapRegistryPlatform, quickMapSelectedRegistryRow).length > 1
+                                ? `ชื่อเดิมขัดกัน: ${getRegistryRowSavedNames(quickMapRegistryPlatform, quickMapSelectedRegistryRow).join(' / ')} — ระบุชื่อที่จะใช้ในช่องด้านบน ระบบจะให้ตรวจและยืนยันก่อนเปลี่ยน`
+                                : getRegistryRowAssignment(quickMapRegistryPlatform, quickMapSelectedRegistryRow)?.shortName
+                                ? `ชื่อภายในที่บันทึกไว้: ${getRegistryRowAssignment(quickMapRegistryPlatform, quickMapSelectedRegistryRow).shortName}`
+                                : 'แถวนี้ยังไม่มีชื่อภายในที่บันทึกไว้ — ระบุชื่อด้วยตนเองหลังตรวจใบจริง'}
+                            </div>}
+                            <div className="mt-2.5 flex flex-wrap gap-2">
+                              <button type="button" onClick={handleSaveQuickMapping} disabled={!canPersistQuickMap || registryAssignmentsBusy || !quickMapState.shortName.trim()} className="pm-secondary-btn justify-center flex-1">{quickMapState.selectedRegistryRowKey ? 'ยืนยันและผูกกับแถวทะเบียนที่เลือก' : 'บันทึกชื่อจาก SKU ที่ตรงทะเบียน'}</button>
+                              {quickMapState.selectedRegistryRowKey && <button type="button" className="pm-ghost-btn !py-1.5" onClick={() => setQuickMapState(prev => ({
+                                ...prev,
+                                selectedRegistryRowKey: '',
+                                shortName: prev.chooserFilledShortName ? '' : prev.shortName,
+                                chooserFilledShortName: false
+                              }))}>ล้างแถวที่เลือก</button>}
+                            </div>
+                          </div>
+                        </div>
+                      </details>
                     )}
 
-                    {(quickMapState.row?.types || []).some(type => type === 'REVIEW_SKU' || type === 'UNMAPPED') && <>
-                      <div data-pm-review-registry-chooser className="mt-3 rounded-xl border border-blue-200 bg-blue-50/60 p-3">
-                        <p className="mb-2 text-xs font-semibold text-blue-900">ทะเบียนอาจตั้งชื่อครบแล้ว แต่ข้อความจาก PDF ยังจับคู่ไม่ได้ ให้เลือกสินค้าที่ตรงกับใบจริงด้านล่าง ไม่ต้องเพิ่มทะเบียนซ้ำ หาก Seller SKU ว่าง จะผูกเฉพาะคู่ข้อความสินค้าและตัวเลือกที่ยืนยันนี้ใน Local</p>
-                        {quickMapSuggestions.length > 0 && <div className="mb-3"><div className="text-sm font-bold text-blue-950">ทะเบียนที่อาจเกี่ยวข้อง</div><p className="text-xs text-blue-900">คำคล้ายกันเท่านั้น กรุณาตรวจขนาดแพ็กและตัวเลือกกับใบจริงก่อนเลือก</p>{quickMapSuggestions.map(({ row, terms, packConflict }) => <button type="button" key={getQuickMapRegistryRowKey(quickMapRegistryPlatform, row)} className="mt-2 block w-full rounded-lg border border-blue-200 bg-white p-3 text-left text-xs" onClick={() => {
-                          const savedAssignment = getRegistryRowAssignment(quickMapRegistryPlatform, row);
-                          setQuickMapState(prev => ({ ...prev, selectedRegistryRowKey: getQuickMapRegistryRowKey(quickMapRegistryPlatform, row), shortName: savedAssignment?.shortName || (prev.chooserFilledShortName ? '' : prev.shortName), chooserFilledShortName: Boolean(savedAssignment) }));
-                        }}><span className="block font-bold">{row.productName || row.title}</span><span className="block">ตัวเลือก: {row.variantName || 'ไม่ได้ระบุ'} · SKU: {row.sellerSku || 'ไม่มี'}</span><span className="block">คำที่ตรง: {terms.slice(0, 4).join(', ')}</span>{packConflict && <span className="block font-bold text-amber-800">จำนวนแพ็กอาจไม่ตรง กรุณาตรวจใบจริง</span>}</button>)}</div>}
-                        <label htmlFor="pm-review-registry-search" className="text-xs font-black text-blue-950">ค้นหาสินค้าในทะเบียน {quickMapRegistryPlatform || ''}</label>
-                        <input id="pm-review-registry-search" className="pm-input mt-2 w-full" placeholder="ค้นหาชื่อสินค้า ตัวเลือก หรือ SKU" value={quickMapState.registrySearch || ''} onChange={e => { const value = e.target.value; setQuickMapState(prev => ({ ...prev, registrySearch: value })); }} />
-                        <div className="mt-2 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white" role="group" aria-label="ผลการค้นหาสินค้า">
-                          {quickMapRegistryRows.filter(candidate => {
-                            const words = String(quickMapState.registrySearch || '').trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-                            const haystack = [candidate.productName, candidate.title, candidate.variantName, candidate.sellerSku, candidate.productId, candidate.itemId].join(' ').toLocaleLowerCase();
-                            return words.every(word => haystack.includes(word));
-                          }).map(candidate => {
-                            const rowKey = getQuickMapRegistryRowKey(quickMapRegistryPlatform, candidate);
-                            const selected = rowKey === quickMapState.selectedRegistryRowKey;
-                            const savedName = getRegistryRowSavedNames(quickMapRegistryPlatform, candidate).join(' / ');
-                            return <button type="button" key={rowKey} aria-pressed={selected} className={`block w-full border-b border-slate-100 p-3 text-left hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 ${selected ? 'bg-blue-100 ring-2 ring-inset ring-blue-600' : ''}`} onClick={() => {
-                              const savedAssignment = getRegistryRowAssignment(quickMapRegistryPlatform, candidate);
-                              setQuickMapState(prev => ({ ...prev, selectedRegistryRowKey: rowKey, shortName: savedAssignment?.shortName || (prev.chooserFilledShortName ? '' : prev.shortName), chooserFilledShortName: Boolean(savedAssignment) }));
-                            }}>
-                              <span className="block text-sm font-bold text-slate-900 break-words">{candidate.productName || candidate.title || 'ไม่ระบุชื่อสินค้า'}</span>
-                              <span className="mt-1 block text-xs text-slate-700 break-words">ตัวเลือก: {candidate.variantName || 'ไม่ได้ระบุ'} · SKU: {candidate.sellerSku || 'ไม่มี'}</span>
-                              <span className="mt-1 block text-xs text-slate-700">ชื่อในคลัง: {savedName || 'ยังไม่ได้ตั้งชื่อ'}</span>
-                              <span className="mt-1 block text-xs text-slate-600">Product ID: {candidate.productId || candidate.itemId || '-'}</span>
-                            </button>;
-                          })}
-                          {!quickMapRegistryRows.some(candidate => String(quickMapState.registrySearch || '').trim().toLocaleLowerCase().split(/\s+/).filter(Boolean).every(word => [candidate.productName, candidate.title, candidate.variantName, candidate.sellerSku, candidate.productId, candidate.itemId].join(' ').toLocaleLowerCase().includes(word))) && <p className="p-3 text-sm text-slate-700">ไม่พบสินค้า ลองค้นด้วยคำอื่น</p>}
-                        </div>
-                        <label htmlFor="pm-review-registry-row" className="sr-only">เลือกแถวทะเบียน</label>
-                        <select id="pm-review-registry-row" value={quickMapState.selectedRegistryRowKey || ''}
-                          onChange={event => {
-                            const selectedRegistryRowKey = event.target.value;
-                            const selectedRow = quickMapRegistryRows.find(candidate =>
-                              getQuickMapRegistryRowKey(quickMapRegistryPlatform, candidate) === selectedRegistryRowKey) || null;
-                            const savedAssignment = selectedRow
-                              ? getRegistryRowAssignment(quickMapRegistryPlatform, selectedRow)
-                              : null;
-                            setQuickMapState(prev => ({
-                              ...prev,
-                              selectedRegistryRowKey,
-                              shortName: savedAssignment?.shortName || (prev.chooserFilledShortName ? '' : prev.shortName),
-                              chooserFilledShortName: Boolean(savedAssignment)
-                            }));
-                          }} className="sr-only" tabIndex={-1} aria-hidden="true">
-                          <option value="">ยังไม่ได้เลือกแถวทะเบียน</option>
-                          {quickMapRegistryRows.map(candidate => {
-                            const productId = candidate.productId || candidate.itemId || '';
-                            const displayName = candidate.productName || candidate.title || 'ไม่ระบุชื่อสินค้า';
-                            const rowKey = getQuickMapRegistryRowKey(quickMapRegistryPlatform, candidate);
-                            return <option key={rowKey} value={rowKey}>
-                              {displayName} • Product ID {productId}{candidate.modelId ? ` • Model ${candidate.modelId}` : ''}{candidate.variantName ? ` • ${candidate.variantName}` : ''} • SKU {candidate.sellerSku || 'ไม่มี'}
-                            </option>;
-                          })}
-                        </select>
-                        <p className="mt-2 text-[10px] font-semibold text-blue-900/75">รายการนี้มาจากทะเบียนทั้งชุด การเลือกเพียงอย่างเดียวยังไม่บันทึก ระบบจะขอให้ยืนยัน Seller SKU PDF และข้อความสินค้า/ตัวเลือกก่อนผูกใน Local สำหรับออเดอร์อนาคตที่มีหลักฐานตรงกันเท่านั้น{cloudMode ? ' • Cloud ยังไม่รองรับการผูกแบบนี้' : ''}</p>
-                        {quickMapSelectedRegistryRow && <div className="mt-2 text-[10px] font-bold text-slate-700">
-                          <div>เลือกแล้ว: {quickMapSelectedRegistryRow.productName || quickMapSelectedRegistryRow.title} · ตัวเลือก: {quickMapSelectedRegistryRow.variantName || 'ไม่ได้ระบุ'} · Product ID: {quickMapSelectedRegistryRow.productId || quickMapSelectedRegistryRow.itemId}</div>
-                          {getRegistryRowSavedNames(quickMapRegistryPlatform, quickMapSelectedRegistryRow).length > 1
-                            ? `ชื่อเดิมขัดกัน: ${getRegistryRowSavedNames(quickMapRegistryPlatform, quickMapSelectedRegistryRow).join(' / ')} — ระบุชื่อที่จะใช้ในช่องด้านบน ระบบจะให้ตรวจและยืนยันก่อนเปลี่ยน`
-                            : getRegistryRowAssignment(quickMapRegistryPlatform, quickMapSelectedRegistryRow)?.shortName
-                            ? `ชื่อภายในที่บันทึกไว้: ${getRegistryRowAssignment(quickMapRegistryPlatform, quickMapSelectedRegistryRow).shortName}`
-                            : 'แถวนี้ยังไม่มีชื่อภายในที่บันทึกไว้ — ระบุชื่อด้วยตนเองหลังตรวจใบจริง'}
-                        </div>}
-                        {quickMapState.selectedRegistryRowKey && <button type="button" className="pm-ghost-btn !py-1.5 mt-2" onClick={() => setQuickMapState(prev => ({
-                          ...prev,
-                          selectedRegistryRowKey: '',
-                          shortName: prev.chooserFilledShortName ? '' : prev.shortName,
-                          chooserFilledShortName: false
-                        }))}>ล้างแถวที่เลือก</button>}
-                      </div>
-                      {false && !cloudMode && <div className="mt-4"><label className="pm-label">Keyword ที่ใช้จับคู่ (เฉพาะตอนบันทึกเป็น Mapping)</label><input value={reviewKeywordSuggestionsApi?.formatReviewDisplayText ? reviewKeywordSuggestionsApi.formatReviewDisplayText(quickMapState.keyword) : quickMapState.keyword} onChange={(e)=>setQuickMapState(prev=>({ ...prev, keyword:e.target.value }))} className="pm-input" /></div>}
-                      {false && !cloudMode && <div data-pm-keyword-suggestions className="mt-3">
-                        <div className="flex items-center justify-between gap-2"><label className="pm-label mb-0">Keyword แนะนำที่ผ่าน Safety Check</label><span className="text-[10px] font-semibold text-slate-400">ไม่ Auto-fill • ไม่ Auto-save</span></div>
-                        {(quickMapState.suggestions || []).length > 0 ? <div className="mt-2 grid gap-2">{(quickMapState.suggestions || []).map((suggestion,index)=>{const selected=quickMapState.keyword===suggestion.value;return <button key={`${suggestion.value}-${index}`} type="button" data-pm-keyword-suggestion onClick={()=>setQuickMapState(prev => ({ ...prev, keyword: suggestion.value }))} className={`w-full rounded-xl border px-3 py-2.5 text-left transition ${selected ? 'border-blue-400 bg-blue-50 ring-2 ring-blue-100' : 'border-slate-200 bg-white hover:border-blue-200 hover:bg-blue-50/40'}`}><div className="flex items-start justify-between gap-3"><span className="text-xs font-black text-slate-800 break-words">{suggestion.displayValue || suggestion.value}</span><span className={`shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-black ${suggestion.confidence === 'recommended' ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-amber-50 border-amber-200 text-amber-700'}`}>{suggestion.confidence === 'recommended' ? 'ปลอดภัย' : 'ตรวจอีกครั้ง'}</span></div><div className="mt-1 text-[10px] font-semibold text-slate-500">{suggestion.confidence === 'recommended' ? 'ผ่าน Smart Matcher กับคลังและ Batch ปัจจุบัน' : 'เฉพาะที่สุดจากใบจริง • ระบบจะเช็ก Safety อีกครั้งก่อนบันทึก'}</div></button>})}</div> : <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs font-semibold text-slate-500">ยังตั้งชื่อเฉพาะ Order นี้ได้ — กรุณาอ้างอิงใบจริงด้านซ้ายและใช้ Keyword ที่เฉพาะเจาะจง</div>}
-                      </div>}
-                      <div className="mt-3 grid sm:grid-cols-2 gap-2"><button onClick={handleSaveQuickMapping} disabled={!canPersistQuickMap || registryAssignmentsBusy || !quickMapState.shortName.trim()} className="pm-secondary-btn justify-center">{quickMapState.selectedRegistryRowKey ? 'ยืนยันและผูกคู่ SKU/ข้อความใน Local' : 'บันทึกชื่อจาก SKU ที่ตรงทะเบียน'}</button><button onClick={handleApplyQuickOrderName} disabled={!quickMapState.shortName.trim()} className="pm-primary-btn justify-center">ใช้ชื่อเฉพาะ Order นี้</button></div>
-                      <p className="mt-2 text-[11px] font-semibold text-slate-500">การผูกจากแถวที่เลือกต้องยืนยันในหน้าต่างถัดไป และจะใช้กับออเดอร์อนาคตที่ Seller SKU PDF กับข้อความสินค้า/ตัวเลือกตรงกันเท่านั้น หากข้อมูลขัดแย้ง ระบบคง Review ไว้ • Cloud ใช้การผูกนี้ไม่ได้ • ใช้ชื่อเฉพาะ Order นี้ได้หลังตรวจใบจริง</p>
-                    </>}
+                    {(quickMapState.row?.types || []).includes('REVIEW_SKU') && <label data-pm-review-confirm-sku className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 cursor-pointer"><input type="checkbox" className="mt-0.5 w-4 h-4" checked={reviewOverridesApi ? reviewOverridesApi.getReviewAcknowledgement(quickMapState.row?.order,'sku') : false} onChange={(e)=>handleSetReviewConfirmation('sku',e.target.checked)} /><span><span className="block text-xs font-black text-emerald-900">SKU ถูกต้อง</span><span className="block text-[11px] font-semibold text-emerald-800/80 mt-0.5">ติ๊กเมื่อเทียบกับใบจริงแล้ว ชื่อ/การจับคู่ถูกต้อง</span></span></label>}
 
-                    {(quickMapState.row?.types || []).includes('REVIEW_SKU') && <label data-pm-review-confirm-sku className="mt-4 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 cursor-pointer"><input type="checkbox" className="mt-0.5 w-4 h-4" checked={reviewOverridesApi ? reviewOverridesApi.getReviewAcknowledgement(quickMapState.row?.order,'sku') : false} onChange={(e)=>handleSetReviewConfirmation('sku',e.target.checked)} /><span><span className="block text-xs font-black text-emerald-900">SKU ถูกต้อง</span><span className="block text-[10px] font-semibold text-emerald-700/75 mt-0.5">ติ๊กเมื่อเทียบกับใบจริงแล้ว ชื่อ/การจับคู่ถูกต้อง</span></span></label>}
+                    {(quickMapState.row?.types || []).includes('REVIEW_QTY') && <div className="rounded-2xl border border-red-200 bg-red-50/50 p-3"><div className="flex items-center justify-between gap-2"><div><div className="text-xs font-black text-red-900">ตรวจสอบ Qty</div><div className="text-[11px] font-semibold text-red-800/80 mt-0.5">แก้เฉพาะหน้าตรวจรายการ • จำนวนเดิมที่อ่านได้ยังถูกเก็บไว้</div></div></div><div className="mt-3 space-y-2">{(quickMapState.row?.order?.parsedItems || []).map((item,index)=>{const itemKey=reviewOverridesApi?reviewOverridesApi.getItemKey(index):`row:${index}`;const hasDraft=Object.prototype.hasOwnProperty.call(quickMapState.qtyDrafts||{},itemKey);const effectiveQty=reviewOverridesApi?reviewOverridesApi.getEffectiveItemQty(quickMapState.row.order,item,index):item.qty;const value=hasDraft?quickMapState.qtyDrafts[itemKey]:String(effectiveQty);return <div key={`${item.text}-${index}`} className="rounded-xl bg-white border border-red-100 p-2.5"><div className="text-[11px] font-bold text-[#3d3a63] break-words mb-2">{formatThaiDisplay(item.text) || `รายการ ${index+1}`}</div><div className="flex items-center gap-2"><span className="text-[11px] font-black text-[#7c7899]">Qty</span><input data-pm-review-qty-override type="number" min="1" step="1" value={value} onChange={(e)=>setQuickMapState(prev=>({ ...prev, qtyDrafts:{ ...(prev.qtyDrafts||{}), [itemKey]:e.target.value } }))} className="pm-input !py-2 w-24 text-center font-black" /><span className="text-[11px] font-semibold text-[#7c7899]">เดิม: {item.qty}</span></div></div>})}</div><button onClick={handleSaveQtyReviewCorrections} className="pm-secondary-btn w-full justify-center mt-3">บันทึก Qty ที่แก้</button><label data-pm-review-confirm-qty className="mt-3 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 cursor-pointer"><input type="checkbox" className="mt-0.5 w-4 h-4" checked={reviewOverridesApi ? reviewOverridesApi.getReviewAcknowledgement(quickMapState.row?.order,'qty') : false} onChange={(e)=>handleSetReviewConfirmation('qty',e.target.checked)} /><span><span className="block text-xs font-black text-emerald-900">Qty ถูกต้อง</span><span className="block text-[11px] font-semibold text-emerald-800/80 mt-0.5">ติ๊กหลังตรวจใบจริง หรือหลังแก้ Qty ด้านบนแล้ว</span></span></label></div>}
 
-                    {(quickMapState.row?.types || []).includes('REVIEW_QTY') && <div className="mt-4 rounded-xl border border-red-200 bg-red-50/50 p-3"><div className="flex items-center justify-between gap-2"><div><div className="text-xs font-black text-red-900">ตรวจสอบ Qty</div><div className="text-[10px] font-semibold text-red-700/70 mt-0.5">แก้เฉพาะ Review layer • Qty ที่ Parser อ่านเดิมยังถูกเก็บไว้</div></div></div><div className="mt-3 space-y-2">{(quickMapState.row?.order?.parsedItems || []).map((item,index)=>{const itemKey=reviewOverridesApi?reviewOverridesApi.getItemKey(index):`row:${index}`;const hasDraft=Object.prototype.hasOwnProperty.call(quickMapState.qtyDrafts||{},itemKey);const effectiveQty=reviewOverridesApi?reviewOverridesApi.getEffectiveItemQty(quickMapState.row.order,item,index):item.qty;const value=hasDraft?quickMapState.qtyDrafts[itemKey]:String(effectiveQty);return <div key={`${item.text}-${index}`} className="rounded-lg bg-white border border-red-100 p-2.5"><div className="text-[10px] font-bold text-slate-600 break-words mb-2">{item.text || `รายการ ${index+1}`}</div><div className="flex items-center gap-2"><span className="text-[10px] font-black text-slate-400">Qty</span><input data-pm-review-qty-override type="number" min="1" step="1" value={value} onChange={(e)=>setQuickMapState(prev=>({ ...prev, qtyDrafts:{ ...(prev.qtyDrafts||{}), [itemKey]:e.target.value } }))} className="pm-input !py-2 w-24 text-center font-black" /><span className="text-[10px] font-semibold text-slate-400">Parser เดิม: {item.qty}</span></div></div>})}</div><button onClick={handleSaveQtyReviewCorrections} className="pm-secondary-btn w-full justify-center mt-3">บันทึก Qty ที่แก้</button><label data-pm-review-confirm-qty className="mt-3 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 cursor-pointer"><input type="checkbox" className="mt-0.5 w-4 h-4" checked={reviewOverridesApi ? reviewOverridesApi.getReviewAcknowledgement(quickMapState.row?.order,'qty') : false} onChange={(e)=>handleSetReviewConfirmation('qty',e.target.checked)} /><span><span className="block text-xs font-black text-emerald-900">Qty ถูกต้อง</span><span className="block text-[10px] font-semibold text-emerald-700/75 mt-0.5">ติ๊กหลังตรวจใบจริง หรือหลังแก้ Qty ด้านบนแล้ว</span></span></label></div>}
-
-                    <div className="mt-5 flex flex-col sm:flex-row sm:justify-between gap-2"><button onClick={() => { setQuickMapState({ open:false, row:null, keyword:'', shortName:'' }); setActiveView('marketplace-registry'); }} className="pm-secondary-btn">เปิดทะเบียนสินค้า</button><button onClick={()=>setQuickMapState({ open:false, row:null, keyword:'', shortName:'' })} className="pm-ghost-btn">ปิดหน้าต่าง</button></div>
+                    <div className="pt-2 flex flex-col sm:flex-row sm:justify-between gap-2"><button onClick={() => { setQuickMapState({ open:false, row:null, keyword:'', shortName:'' }); setActiveView('marketplace-registry'); }} className="pm-secondary-btn">เปิดหน้าชื่อสินค้า</button><button onClick={()=>setQuickMapState({ open:false, row:null, keyword:'', shortName:'' })} className="pm-ghost-btn">ปิดหน้าต่าง</button></div>
                   </div>
                 </div>
               </div>
@@ -4719,7 +5360,7 @@
                     ].map(([id, icon, label, target]) => {
                       const isActive = (id === 'batches' && (activeView === 'batches' || activeView === 'upload'))
                         || (id === 'review' && activeView === 'review')
-                        || (id === 'marketplace-registry' && (activeView === 'marketplace-registry' || activeView === 'sku'))
+                        || (id === 'marketplace-registry' && (activeView === 'marketplace-registry' || activeView === 'sku' || activeView === 'name-history'))
                         || (id === 'safety' && activeView === 'safety');
                       return (
                         <button key={id} aria-label={label} title={sidebarCollapsed ? label : undefined} onClick={() => navigateView(target)} className={`pm-nav-btn ${isActive ? 'pm-nav-btn-active' : ''}`}>
@@ -4914,31 +5555,107 @@
                     <div className="pm-open-head">
                       <div>
                         <h2 className="pm-page-title">ชื่อสินค้า</h2>
-                        <p className="pm-page-subtitle">จัดการชื่อสั้นที่จะแสดงบนใบปะหน้าแพ็ก</p>
+                        <p className="pm-page-subtitle">จัดการตะกร้าที่ตั้งชื่อเองแบบ 1:1 และชื่อสั้นที่จะแสดงบนใบปะหน้าแพ็ก</p>
                       </div>
-                      <button type="button" className="pm-primary-btn" onClick={() => navigateView('marketplace-registry')}>เปิดทะเบียนและผูกชื่อ</button>
                     </div>
                     <div className="mb-4">
                       <div className="pm-tab-bar" role="tablist" aria-label="หมวดชื่อสินค้า">
-                        <button type="button" role="tab" aria-selected="true" className="pm-tab-btn active" onClick={() => navigateView('sku')}>ชื่อที่ผูกไว้ ({registryAssignments?.entries?.length || 0})</button>
-                        <button type="button" role="tab" aria-selected="false" className="pm-tab-btn" onClick={() => navigateView('marketplace-registry')}>ทะเบียน Marketplace</button>
+                        <button type="button" role="tab" aria-selected="true" className="pm-tab-btn active" onClick={() => navigateView('sku')}>ตะกร้าที่ตั้งชื่อเอง <span className="opacity-70">({marketplaceRegistry?.localProducts?.length || 0})</span></button>
+                        <button type="button" role="tab" aria-selected="false" className="pm-tab-btn" onClick={() => navigateView('marketplace-registry')}>ทะเบียน Marketplace <span className="opacity-65">({marketplaceRegistrySummary?.[marketplaceRegistryPlatformFilter]?.productCount || 0})</span></button>
+                        <button type="button" role="tab" aria-selected="false" className="pm-tab-btn" onClick={() => navigateView('name-history')}>ประวัติการแก้ไขและอัปเดต <span className="opacity-65">({nameHistory.length})</span></button>
                       </div>
                     </div>
                     <div className="pm-summary-strip">
-                      <div className="pm-summary-item"><span className="pm-summary-label">ชื่อที่ยืนยันแล้ว</span><span className="pm-summary-num is-green">{registryAssignments?.entries?.length || 0}</span></div>
+                      <div className="pm-summary-item"><span className="pm-summary-label">ชื่อในทะเบียน</span><span className="pm-summary-num is-green">{registryAssignments?.entries?.length || 0}</span></div>
                       <span className="pm-summary-divider" aria-hidden="true"></span>
-                      <div className="pm-summary-item"><span className="pm-summary-label">สินค้า Local</span><span className="pm-summary-num">{marketplaceRegistry?.localProducts?.length || 0}</span></div>
+                      <div className="pm-summary-item"><span className="pm-summary-label">ตะกร้าที่ตั้งชื่อเอง (1:1)</span><span className="pm-summary-num">{marketplaceRegistry?.localProducts?.length || 0}</span></div>
                     </div>
-                    <div className="pm-card p-6">
-                      <div className="flex flex-wrap items-center justify-between gap-4">
-                        <div>
-                          <h3 className="text-[16px] font-extrabold text-[#25234a]">รายการชื่อสินค้าที่ผูกกับทะเบียน</h3>
-                          <p className="text-[13px] font-medium text-[#5d5a7a] mt-1">จับคู่ Seller SKU หรือ Product ID จากทะเบียน TikTok / Shopee กับชื่อบนป้ายแพ็กแบบ Exact Match</p>
-                          <span className="sr-only">เพิ่ม / แก้ไขกฎ • ค้นหา / กรองกฎ</span>
+                    <div className="pm-filter-toolbar">
+                      <div className="pm-filter-controls">
+                        <div className="pm-tab-bar" role="group" aria-label="กรองแพลตฟอร์มตะกร้าที่ตั้งชื่อเอง">
+                          <button type="button" onClick={() => setLocalProductPlatform('ALL')} className={`pm-tab-btn !min-h-[30px] !px-3.5 !text-[12px] ${localProductPlatform === 'ALL' ? 'active' : ''}`}>ทั้งหมด</button>
+                          <button type="button" onClick={() => setLocalProductPlatform('SHOPEE')} className={`pm-tab-btn !min-h-[30px] !px-3.5 !text-[12px] ${localProductPlatform === 'SHOPEE' ? 'active' : ''}`}>Shopee</button>
+                          <button type="button" onClick={() => setLocalProductPlatform('TIKTOK')} className={`pm-tab-btn !min-h-[30px] !px-3.5 !text-[12px] ${localProductPlatform === 'TIKTOK' ? 'active' : ''}`}>TikTok</button>
                         </div>
-                        <button type="button" className="pm-secondary-btn" onClick={() => navigateView('marketplace-registry')}>ดูตารางทั้งหมด <PMIcon name="arrow-right" className="w-4 h-4" /></button>
+                      </div>
+                      <div className="relative flex-1 min-w-[180px] max-w-[300px]">
+                        <PMIcon name="search" className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#7c7899] pointer-events-none"/>
+                        <input aria-label="ค้นหาตะกร้าที่ตั้งชื่อเอง" value={localProductSearch} onChange={e => setLocalProductSearch(e.target.value)} placeholder="ค้นหาข้อความใบปะหน้า หรือชื่อแพ็ก..." className="pm-input !py-1.5 !pl-8 !min-h-[36px] !text-[12px] w-full"/>
                       </div>
                     </div>
+                    {(() => {
+                      const q = formatThaiDisplay(localProductSearch).trim().toLocaleLowerCase();
+                      const rows = (marketplaceRegistry?.localProducts || []).filter(p => {
+                        if (localProductPlatform !== 'ALL' && p.platform !== localProductPlatform) return false;
+                        if (!q) return true;
+                        return `${formatThaiDisplay(p.productText)} ${formatThaiDisplay(p.variantText)} ${formatThaiDisplay(p.sellerSku)} ${p.shortName || ''}`.toLocaleLowerCase().includes(q);
+                      });
+                      return (
+                        <div className="pm-card overflow-hidden">
+                          <span className="sr-only">เพิ่ม / แก้ไขกฎ • ค้นหา / กรองกฎ</span>
+                          {cloudMode ? (
+                            <div className="p-6 text-xs font-semibold text-slate-500">โหมด Cloud ยังไม่รองรับการแก้ไขตะกร้าที่ตั้งชื่อเองใน Local</div>
+                          ) : rows.length === 0 ? (
+                            <PMEmptyState icon="box" title="ไม่พบตะกร้าที่ตั้งชื่อเอง" body="เมื่อคุณตั้งชื่อแบบแยกอิสระ 1:1 ในหน้าตรวจและพิมพ์ รายการจะมาอยู่ที่นี่เพื่อแก้ไขหรือลบได้ทันที" />
+                          ) : (
+                            <div className="overflow-x-auto max-h-[620px] overflow-y-auto">
+                              <table data-pm-custom-baskets-table className="pm-table w-full">
+                                <thead>
+                                  <tr>
+                                    <th style={{ width: '100px' }}>แพลตฟอร์ม</th>
+                                    <th>ข้อความจากใบปะหน้า (สินค้า / ตัวเลือก)</th>
+                                    <th style={{ width: '240px' }}>ชื่อแพ็กปลายทาง</th>
+                                    <th className="text-right" style={{ width: '150px' }}>จัดการ</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {rows.map(product => {
+                                    const draft = Object.prototype.hasOwnProperty.call(localProductDrafts, product.id) ? localProductDrafts[product.id] : product.shortName;
+                                    const isDirty = Object.prototype.hasOwnProperty.call(localProductDrafts, product.id) && draft.trim() !== product.shortName;
+                                    return (
+                                      <tr key={product.id}>
+                                        <td><PMStatusPill tone={product.platform === 'TIKTOK' ? 'dark' : 'orange'}>{product.platform === 'TIKTOK' ? 'TikTok' : 'Shopee'}</PMStatusPill></td>
+                                        <td>
+                                          <div className="text-[12px] font-bold text-[#25234a] break-words">{formatThaiDisplay(product.productText)}</div>
+                                          {(product.variantText || product.sellerSku) && (
+                                            <div className="text-[11px] font-medium text-[#7c7899] mt-0.5 break-words">
+                                              {product.variantText ? `ตัวเลือก: ${formatThaiDisplay(product.variantText)}` : ''}{product.variantText && product.sellerSku ? ' · ' : ''}{product.sellerSku ? `SKU: ${product.sellerSku}` : ''}
+                                            </div>
+                                          )}
+                                        </td>
+                                        <td>
+                                          <input
+                                            aria-label={`ชื่อแพ็ก ${product.id}`}
+                                            list="pm-internal-name-options"
+                                            className="pm-reg-input"
+                                            value={draft}
+                                            maxLength={150}
+                                            disabled={marketplaceRegistryBusy || workspaceBusy}
+                                            onChange={e => setLocalProductDrafts(prev => ({ ...prev, [product.id]: e.target.value }))}
+                                            onKeyDown={e => {
+                                              if (e.key === 'Enter' && draft.trim() && isDirty && !marketplaceRegistryBusy && !workspaceBusy) {
+                                                e.preventDefault();
+                                                handleUpdateLocalProduct(product, draft);
+                                              }
+                                            }}
+                                          />
+                                        </td>
+                                        <td className="text-right">
+                                          <div className="inline-flex items-center gap-1.5 justify-end">
+                                            <button type="button" className={`pm-secondary-btn !min-h-[32px] !px-3 !text-[12px] ${isDirty ? 'is-dirty' : ''}`} disabled={!draft.trim() || !isDirty || marketplaceRegistryBusy || workspaceBusy} onClick={() => handleUpdateLocalProduct(product, draft)}>บันทึก</button>
+                                            <button type="button" className="pm-danger-btn !min-h-[32px] !px-3 !text-[12px]" disabled={marketplaceRegistryBusy || workspaceBusy} onClick={() => handleDeleteLocalProduct(product)}>ลบ</button>
+                                          </div>
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </section>
                 )}
 
@@ -4962,7 +5679,8 @@
                           <h2 className="text-[22px] font-extrabold tracking-tight text-[#25234a]">{activeBatch ? activeBatch.name : 'รีวิว & พิมพ์'}</h2>
                           {exceptionRows.length > 0 ? <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#ffefc7] text-[#8a5300] text-[12px] font-bold"><span className="pm-status-dot bg-[#d98a00]"></span>ต้องตรวจ {exceptionRows.length}</span> : reviewSummary.total > 0 ? <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#d7f5e6] text-[#157a50] text-[12px] font-bold"><span className="pm-status-dot bg-[#22a06b]"></span>พร้อมพิมพ์ครบ</span> : null}
                         </div>
-                        <p className="text-[13px] font-semibold text-[#5d5a7a] mt-1">ทั้งหมด {reviewSummary.total} · <span className="text-[#157a50]">พร้อม {reviewSummary.ready}</span> · <span className={exceptionRows.length > 0 ? 'text-[#8a5300]' : ''}>ต้องตรวจ {exceptionRows.length}</span></p>
+                        <p className="text-[13px] font-semibold text-[#5d5a7a] mt-1">ทั้งหมด {reviewSummary.total} · <span className="text-[#157a50]">พร้อม {reviewSummary.ready}</span> · <span className={exceptionRows.length > 0 ? 'text-[#8a5300]' : ''}>ต้องตรวจ {exceptionRows.length}</span>{exceptionRows.length > 0 ? ' (ไม่บล็อกการพิมพ์)' : ''}</p>
+                        <p className="text-[10px] font-medium text-[#7c7899] mt-0.5">พิมพ์ทั้ง Batch ครั้งแรกจะถามยืนยันก่อนตั้งสถานะพิมพ์แล้ว (พิมพ์เฉพาะที่พร้อมและการพิมพ์ซ้ำไม่ตั้งสถานะ) • Save PDF ส่งออกไฟล์ PDF เท่านั้น ไม่ตั้งสถานะพิมพ์แล้ว • Print / Save PDF ใช้ Scope ที่ผู้ใช้เลือก • ระบบไม่ยืนยันว่ากระดาษออกจากเครื่องพิมพ์จริง</p>
                       </div>
                       <div className="pm-page-actions">
                         <button data-pm-action="print" onClick={()=>handlePrint('FULL_BATCH')} disabled={orders.length === 0 || printBusy || exportStatus.active} className="pm-primary-btn"><PMIcon name="printer"/> พิมพ์ทั้งหมด {reviewSummary.total} ใบ</button>
@@ -4973,6 +5691,7 @@
                             <button type="button" onClick={()=>handleExportPDF('FULL_BATCH')} disabled={exportStatus.active||printBusy||orders.length===0}>ทั้งหมด ({reviewSummary.total} ใบ)</button>
                           </div>
                         </details>
+                        <button type="button" data-pm-action="add-pdf" onClick={()=>navigateView(activeBatchId ? 'upload' : 'batches')} className="pm-secondary-btn !min-h-[40px] !px-4 !text-[12px] !font-bold inline-flex items-center gap-1.5"><PMIcon name="plus" className="w-4 h-4"/> เพิ่มไฟล์ PDF</button>
                         <details className="pm-menu-details">
                           <summary className="pm-menu-icon-btn" aria-label="ตัวเลือกเพิ่มเติม">•••</summary>
                           <div className="pm-menu-pop min-w-[220px]">
@@ -5025,30 +5744,30 @@
                     ):ReviewDisplayOrders.length===0?(
                       <PMEmptyState icon="search" title="ไม่พบรายการที่ตรงกับตัวกรอง" body="ลองล้างคำค้นหา หรือเลือกสถานะ / แพลตฟอร์มอื่น" />
                     ):previewMode==='table'?(
-                      <div className="pm-card overflow-x-auto"><table className="pm-table min-w-[820px]"><thead><tr><th>Order / Platform</th><th>สถานะ</th><th className="text-center">Qty</th><th>ชื่อภายใน</th><th className="text-right">Action</th></tr></thead><tbody>{visibleReviewDisplayOrders.map(order=>{const flags=getReviewFlags(order);const row=exceptionRows.find(item=>item.order?.id===order.id);return <tr key={order.id}><td><div className="font-mono text-xs font-bold text-slate-700">{order.tracking||order.orderId||order.id}</div><div data-pm-source-reference className="text-[9px] font-semibold text-slate-400 mt-1">{order.sourceFileName ? `${order.sourceFileName}${order.sourcePage ? ` • หน้า ${order.sourcePage}` : ''}` : '-'}</div><PMStatusPill tone={order.platform==='TIKTOK'?'dark':'orange'}>{order.platform==='TIKTOK'?'TikTok':'Shopee'}</PMStatusPill></td><td><div className="flex flex-wrap gap-1">{readySet.has(order)&&<PMStatusPill tone="green">พร้อมพิมพ์</PMStatusPill>}{flags.hasSkuReview&&<PMStatusPill tone="amber">ตรวจสอบ SKU</PMStatusPill>}{flags.hasQtyReview&&<PMStatusPill tone="red">ตรวจสอบ Qty</PMStatusPill>}{flags.hasUnmapped&&<PMStatusPill tone="slate">ยังไม่ตั้งชื่อ</PMStatusPill>}</div></td><td className="text-center font-black text-slate-700">{order.originalQty||(order.parsedItems||[]).reduce((sum,item)=>sum+(Number(item.qty)||0),0)||'-'}</td><td><div className="space-y-1">{(order.displayItems||[]).map((text,idx)=><div key={idx} className={`text-xs font-black ${text.includes('ตรวจสอบ')||text.includes('ยังไม่ตั้งชื่อ')?'text-red-600':'text-blue-700'}`}>{text}</div>)}</div></td><td><div className="flex justify-end gap-1">{row&&<button data-pm-action="review-exception" onClick={()=>handleReviewException(row)} className="pm-secondary-btn !py-2 !px-3">ตรวจรายการ</button>}</div></td></tr>})}</tbody></table></div>
+                      <div className="pm-card overflow-x-auto"><table className="pm-table min-w-[820px]"><thead><tr><th>Order / Platform</th><th>สถานะ</th><th className="text-center">Qty</th><th>ชื่อภายใน</th><th className="text-right">Action</th></tr></thead><tbody>{visibleReviewDisplayOrders.map(order=>{const flags=getReviewFlags(order);const row=exceptionRows.find(item=>item.order?.id===order.id);const skuSummary=order.conflictDetails?.[0]?.summary || '';return <tr key={order.id}><td><div className="font-mono text-xs font-bold text-[#25234a]">{order.tracking||order.orderId||order.id}</div><div data-pm-source-reference className="text-[11px] font-semibold text-[#7c7899] mt-1">{order.sourceFileName ? `${order.sourceFileName}${order.sourcePage ? ` • หน้า ${order.sourcePage}` : ''}` : '-'}</div><PMStatusPill tone={order.platform==='TIKTOK'?'dark':'orange'}>{order.platform==='TIKTOK'?'TikTok':'Shopee'}</PMStatusPill></td><td><div className="flex flex-wrap gap-1">{readySet.has(order)&&<PMStatusPill tone="green">พร้อมพิมพ์</PMStatusPill>}{flags.hasSkuReview&&<PMStatusPill tone="amber">ตรวจสอบ SKU</PMStatusPill>}{flags.hasQtyReview&&<PMStatusPill tone="red">ตรวจสอบ Qty</PMStatusPill>}{flags.hasUnmapped&&<PMStatusPill tone="slate">ยังไม่ตั้งชื่อ</PMStatusPill>}</div>{flags.hasSkuReview&&skuSummary&&<div className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[12px] font-semibold text-amber-900 break-words max-w-[300px]">{skuSummary}</div>}</td><td className="text-center font-black text-[#25234a]">{order.originalQty||(order.parsedItems||[]).reduce((sum,item)=>sum+(Number(item.qty)||0),0)||'-'}</td><td><div className="space-y-1">{(order.displayItems||[]).map((text,idx)=><div key={idx} className={`text-xs font-black ${text.includes('ตรวจสอบ')||text.includes('ยังไม่ตั้งชื่อ')?'text-red-700':'text-[#4535b8]'}`}>{text}</div>)}</div></td><td><div className="flex justify-end gap-1">{row&&<button data-pm-action="review-exception" onClick={()=>handleReviewException(row)} className="pm-secondary-btn !py-2 !px-3">ตรวจรายการ</button>}</div></td></tr>})}</tbody></table></div>
                     ):(
                       <div data-pm-review-preview="grid" data-pm-review-layout="hybrid-grid" className="pm-review-grid">
-                        {visibleReviewDisplayOrders.map((order,index)=>{const displayIndex=(reviewPage-1)*reviewPageSize+index;const flags=getReviewFlags(order);const row=exceptionRows.find(item=>item.order?.id===order.id);const totalQty=order.originalQty||(order.parsedItems||[]).reduce((sum,item)=>sum+(Number(item.qty)||0),0)||'-';return <article key={order.id} data-pm-review-preview-item className="pm-card pm-review-grid-card">
-                          <div className="p-3 flex items-start justify-between gap-3">
+                        {visibleReviewDisplayOrders.map((order,index)=>{const displayIndex=(reviewPage-1)*reviewPageSize+index;const flags=getReviewFlags(order);const row=exceptionRows.find(item=>item.order?.id===order.id);const skuSummary=order.conflictDetails?.[0]?.summary || '';const totalQty=order.originalQty||(order.parsedItems||[]).reduce((sum,item)=>sum+(Number(item.qty)||0),0)||'-';return <article key={order.id} data-pm-review-preview-item className="pm-card pm-review-grid-card">
+                          <div className="p-3.5 flex items-start justify-between gap-3">
                             <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-1.5"><PMStatusPill tone={order.platform==='TIKTOK'?'dark':'orange'}>{order.platform==='TIKTOK'?'TikTok':'Shopee'}</PMStatusPill><span className="text-[9px] font-black text-slate-400">ลำดับ {displayIndex+1}/{ReviewDisplayOrders.length}</span></div>
-                              <div className="mt-2 text-[9px] uppercase tracking-[.11em] font-black text-slate-400">Order / Tracking</div>
-                              <div className="font-mono text-xs font-black text-slate-800 break-all mt-0.5">{order.tracking||order.orderId||order.id}</div><div data-pm-source-reference className="text-[9px] font-semibold text-slate-400 mt-1">{order.sourceFileName ? `${order.sourceFileName}${order.sourcePage ? ` • หน้า ${order.sourcePage}` : ''}` : '-'}</div>
+                              <div className="flex flex-wrap items-center gap-1.5"><PMStatusPill tone={order.platform==='TIKTOK'?'dark':'orange'}>{order.platform==='TIKTOK'?'TikTok':'Shopee'}</PMStatusPill><span className="text-[11px] font-bold text-[#7c7899]">ลำดับ {displayIndex+1}/{ReviewDisplayOrders.length}</span></div>
+                              <div className="mt-2 text-[11px] font-bold text-[#7c7899]">Order / Tracking</div>
+                              <div className="font-mono text-xs font-black text-[#25234a] break-all mt-0.5">{order.tracking||order.orderId||order.id}</div><div data-pm-source-reference className="text-[11px] font-semibold text-[#7c7899] mt-1">{order.sourceFileName ? `${order.sourceFileName}${order.sourcePage ? ` • หน้า ${order.sourcePage}` : ''}` : '-'}</div>
                             </div>
-                            <div className="flex flex-wrap justify-end gap-1 max-w-[150px]">{readySet.has(order)&&<PMStatusPill tone="green">พร้อมพิมพ์</PMStatusPill>}{flags.hasSkuReview&&<PMStatusPill tone="amber">ตรวจสอบ SKU</PMStatusPill>}{flags.hasQtyReview&&<PMStatusPill tone="red">ตรวจสอบ Qty</PMStatusPill>}{flags.hasUnmapped&&<PMStatusPill tone="slate">ยังไม่ตั้งชื่อ</PMStatusPill>}</div>
+                            <div className="flex flex-wrap justify-end gap-1 shrink-0">{readySet.has(order)&&<PMStatusPill tone="green">พร้อมพิมพ์</PMStatusPill>}{flags.hasSkuReview&&<PMStatusPill tone="amber">ตรวจสอบ SKU</PMStatusPill>}{flags.hasQtyReview&&<PMStatusPill tone="red">ตรวจสอบ Qty</PMStatusPill>}{flags.hasUnmapped&&<PMStatusPill tone="slate">ยังไม่ตั้งชื่อ</PMStatusPill>}</div>
                           </div>
+                          {flags.hasSkuReview&&skuSummary&&<div className="mx-3.5 mb-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] font-semibold text-amber-900 break-words leading-5">{skuSummary}</div>}
                           <div className="pm-review-grid-stage"><LabelCard order={order} thermalMode={thermalMode} /></div>
                           <div data-pm-review-card-details className="pm-review-grid-details">
                             <div className="grid grid-cols-2 gap-2"><div className="pm-mini-stat"><span>Qty</span><strong>{totalQty}</strong></div><div className="pm-mini-stat"><span>ลำดับ</span><strong>{displayIndex+1}/{ReviewDisplayOrders.length}</strong></div></div>
-                            <div className="mt-3"><div className="text-[10px] font-black text-slate-500 mb-2">ชื่อภายใน / ผลลัพธ์ที่จะพิมพ์</div><div className="pm-review-grid-output space-y-1.5">{(order.displayItems||[]).map((text,idx)=><div key={idx} className={`rounded-lg px-2.5 py-2 text-xs font-black ${text.includes('ตรวจสอบ')||text.includes('ยังไม่ตั้งชื่อ')?'bg-red-50 text-red-700 border border-red-100':'bg-blue-50 text-blue-800 border border-blue-100'}`}>{text}</div>)}</div></div>
+                            <div className="mt-3"><div className="text-[11px] font-bold text-[#5d5a7a] mb-2">ชื่อภายใน / ผลลัพธ์ที่จะพิมพ์</div><div className="pm-review-grid-output space-y-1.5">{(order.displayItems||[]).map((text,idx)=><div key={idx} className={`rounded-xl px-3 py-2 text-xs font-black ${text.includes('ตรวจสอบ')||text.includes('ยังไม่ตั้งชื่อ')?'bg-red-50 text-red-700 border border-red-200':'bg-[#f4f1ff] text-[#4535b8] border border-[#e0d9fa]'}`}>{text}</div>)}</div></div>
                             {row&&<button data-pm-action="review-exception" onClick={()=>handleReviewException(row)} className="pm-secondary-btn w-full justify-center mt-3">ตรวจรายการ</button>}
                           </div>
                         </article>})}
                       </div>
                     )}
 
-                    {ReviewDisplayOrders.length>0&&<div className="pm-pagination mt-4"><div className="text-[11px] font-bold text-slate-400">หน้า {reviewPage} / {reviewDisplayPageCount} • แสดง {visibleReviewDisplayOrders.length} รายการ</div><div className="flex items-center gap-2"><select value={reviewPageSize} onChange={(e)=>{setReviewPageSize(Number(e.target.value));setReviewPage(1);}} className="pm-select !py-1.5"><option value="12">12/หน้า</option><option value="24">24/หน้า</option><option value="48">48/หน้า</option></select><button disabled={reviewPage<=1} onClick={()=>setReviewPage(p=>Math.max(1,p-1))} className="pm-page-btn">‹</button><button disabled={reviewPage>=reviewDisplayPageCount} onClick={()=>setReviewPage(p=>Math.min(reviewDisplayPageCount,p+1))} className="pm-page-btn">›</button></div></div>}
-                    {orders.length>0&&<div data-pm-review-action-dock className="pm-review-action-wrap no-print"><div data-pm-review-action-bar className="pm-review-action-bar pm-review-action-bar-quiet"><div className="min-w-0"><div className="text-[12px] font-semibold text-[#5d5a7a]">Batch {reviewSummary.total} ใบ · {exceptionRows.length>0?`พร้อม ${reviewSummary.ready} · ต้องตรวจ ${exceptionRows.length} (ไม่บล็อกการพิมพ์)`:`พร้อมพิมพ์ครบ ${reviewSummary.ready} ใบ`}</div><div className="text-[10px] font-medium text-[#7c7899] mt-0.5">พิมพ์ทั้ง Batch ครั้งแรกจะถามยืนยันก่อนตั้งสถานะพิมพ์แล้ว (พิมพ์เฉพาะที่พร้อมและการพิมพ์ซ้ำไม่ตั้งสถานะ) • Save PDF ส่งออกไฟล์ PDF เท่านั้น ไม่ตั้งสถานะพิมพ์แล้ว • Print / Save PDF ใช้ Scope ที่ผู้ใช้เลือก • ระบบไม่ยืนยันว่ากระดาษออกจากเครื่องพิมพ์จริง</div></div><div className="flex flex-wrap gap-2 items-center">{exceptionRows.length>0&&<button type="button" onClick={openExceptionMode} className="pm-ghost-btn !min-h-[32px] !text-[12px]">ตรวจ {exceptionRows.length} รายการ</button>}<button type="button" data-pm-action="save-pdf-ready" onClick={()=>handleExportPDF('READY_ONLY')} disabled={exportStatus.active||printBusy||reviewSummary.ready===0} className="pm-ghost-btn !min-h-[32px] !text-[12px]">Save PDF เฉพาะที่พร้อม</button><button type="button" data-pm-action="save-pdf-full" onClick={()=>handleExportPDF('FULL_BATCH')} disabled={exportStatus.active||printBusy||orders.length===0} className="pm-ghost-btn !min-h-[32px] !text-[12px]">Save PDF ทั้งหมด</button><button type="button" data-pm-action="print-ready" onClick={()=>handlePrint('READY_ONLY')} disabled={orders.length===0||exportStatus.active||printBusy||reviewSummary.ready===0} className="pm-ghost-btn !min-h-[32px] !text-[12px]">พิมพ์เฉพาะที่พร้อม</button><button type="button" data-pm-action="print-full" onClick={()=>handlePrint('FULL_BATCH')} disabled={orders.length===0||exportStatus.active||printBusy} className="pm-secondary-btn !min-h-[32px] !text-[12px]">พิมพ์ทั้งหมด {reviewSummary.total} ใบ</button></div></div></div>}
+                    {ReviewDisplayOrders.length>0&&<div className="pm-pagination mt-4"><div className="text-[11px] font-bold text-[#5d5a7a]">หน้า {reviewPage} / {reviewDisplayPageCount} • แสดง {visibleReviewDisplayOrders.length} รายการ</div><div className="flex items-center gap-2"><select value={reviewPageSize} onChange={(e)=>{setReviewPageSize(Number(e.target.value));setReviewPage(1);scrollToTop();}} className="pm-select !py-1.5" aria-label="จำนวนรายการต่อหน้า"><option value="50">50/หน้า</option><option value="100">100/หน้า</option><option value="150">150/หน้า</option><option value="200">200/หน้า</option></select><button aria-label="หน้าก่อนหน้า" disabled={reviewPage<=1} onClick={()=>{setReviewPage(p=>Math.max(1,p-1));scrollToTop();}} className="pm-page-btn">‹</button><button aria-label="หน้าถัดไป" disabled={reviewPage>=reviewDisplayPageCount} onClick={()=>{setReviewPage(p=>Math.min(reviewDisplayPageCount,p+1));scrollToTop();}} className="pm-page-btn">›</button></div></div>}
                   </section>
                 )}
 
@@ -5114,8 +5833,9 @@
 
                     <div className="mb-4">
                       <div className="pm-tab-bar" role="tablist" aria-label="หมวดชื่อสินค้า">
-                        <button type="button" role="tab" aria-selected="false" className="pm-tab-btn" onClick={() => navigateView('sku')}>ชื่อที่ผูกไว้ <span className="opacity-65">({registryAssignments?.entries?.length || 0})</span></button>
+                        <button type="button" role="tab" aria-selected="false" className="pm-tab-btn" onClick={() => navigateView('sku')}>ตะกร้าที่ตั้งชื่อเอง <span className="opacity-65">({marketplaceRegistry?.localProducts?.length || 0})</span></button>
                         <button type="button" role="tab" aria-selected="true" className="pm-tab-btn active" onClick={() => navigateView('marketplace-registry')}>ทะเบียน Marketplace <span className="opacity-70">({marketplaceRegistrySummary?.[marketplaceRegistryPlatformFilter]?.productCount || 0})</span></button>
+                        <button type="button" role="tab" aria-selected="false" className="pm-tab-btn" onClick={() => navigateView('name-history')}>ประวัติการแก้ไขและอัปเดต <span className="opacity-65">({nameHistory.length})</span></button>
                       </div>
                     </div>
 
@@ -5149,13 +5869,9 @@
                       </details>
                     </div>
 
-                    {/* Layer 2: Crisp 1-line filter toolbar (fits 1050-1100px pane!) */}
+                    {/* Layer 2: Crisp 1-line filter toolbar (platform switching lives in the summary cards above) */}
                     <div className="pm-filter-toolbar" data-pm-registry-assignments>
                       <div className="pm-filter-controls">
-                        <div className="pm-tab-bar" role="group" aria-label="แพลตฟอร์มทะเบียน">
-                          <button type="button" onClick={()=>{setMarketplaceRegistryPlatformFilter('SHOPEE'); setRegistryLinkRowIndex(0);}} className={`pm-tab-btn !min-h-[30px] !px-3.5 !text-[12px] ${marketplaceRegistryPlatformFilter==='SHOPEE'?'active':''}`}>Shopee</button>
-                          <button type="button" onClick={()=>{setMarketplaceRegistryPlatformFilter('TIKTOK'); setRegistryLinkRowIndex(0);}} className={`pm-tab-btn !min-h-[30px] !px-3.5 !text-[12px] ${marketplaceRegistryPlatformFilter==='TIKTOK'?'active':''}`}>TikTok</button>
-                        </div>
                         <div data-pm-registry-brand-filters>
                           <PMSelect
                             ariaLabel="กรองตามแบรนด์"
@@ -5184,6 +5900,7 @@
                           <button type="button" aria-pressed={registryNameStatusFilter==='all'} onClick={()=>setRegistryNameStatusFilter('all')} className={`pm-tab-btn !min-h-[30px] !px-3 !text-[12px] ${registryNameStatusFilter==='all'?'active':''}`}>ทั้งหมด</button>
                           <button type="button" aria-pressed={registryNameStatusFilter==='unnamed'} onClick={()=>setRegistryNameStatusFilter('unnamed')} className={`pm-tab-btn !min-h-[30px] !px-3 !text-[12px] ${registryNameStatusFilter==='unnamed'?'active':''}`}>ยังไม่ตั้งชื่อ</button>
                           <button type="button" aria-pressed={registryNameStatusFilter==='needsReview'} onClick={()=>setRegistryNameStatusFilter('needsReview')} className={`pm-tab-btn !min-h-[30px] !px-3 !text-[12px] ${registryNameStatusFilter==='needsReview'?'active':''}`}>ขัดกัน <span className="sr-only">ชื่อขัดกัน / ต้องตรวจ</span></button>
+                          <button type="button" aria-pressed={registryNameStatusFilter==='multiBound'} onClick={()=>setRegistryNameStatusFilter('multiBound')} className={`pm-tab-btn !min-h-[30px] !px-3 !text-[12px] ${registryNameStatusFilter==='multiBound'?'active':''}`}>ผูกซ้อน</button>
                         </div>
                         <details className="pm-menu-details">
                           <summary className="pm-menu-icon-btn !w-9 !h-9" aria-label="ตัวกรองเพิ่มเติม">•••</summary>
@@ -5240,11 +5957,62 @@
                                       <div className="text-[11px] font-medium text-[#7c7899] mt-0.5 truncate">
                                         {sku ? sku : 'ไม่มี Seller SKU'}{row.variantName ? ` · ${row.variantName}` : ''}
                                       </div>
+                                      {(() => {
+                                        const normRowSku = sku ? (registryMatcherApi?.normalizeSku ? registryMatcherApi.normalizeSku(sku) : sku.toUpperCase()) : '';
+                                        const rowAliasEntries = (registryAssignments?.entries || []).filter(entry => {
+                                          if (entry.platform !== platform || !Array.isArray(entry.manualSkuAliases) || entry.manualSkuAliases.length === 0) return false;
+                                          const sameTargetRow = String(entry.productId || '') === productId &&
+                                            (entry.modelId || null) === (row.modelId || null) &&
+                                            ((entry.modelId || null) !== null || (entry.variantName || null) === (row.variantName || null));
+                                          const entrySku = entry.sellerSku ? (registryMatcherApi?.normalizeSku ? registryMatcherApi.normalizeSku(entry.sellerSku) : String(entry.sellerSku).toUpperCase()) : '';
+                                          return sameTargetRow || (Boolean(normRowSku) && entrySku === normRowSku);
+                                        });
+                                        if (rowAliasEntries.length === 0) return null;
+                                        return (
+                                          <div data-pm-row-bound-aliases className="mt-1.5 space-y-1">
+                                            {rowAliasEntries.map((aliasEntry, entryIdx) => (
+                                              <div key={`${entryIdx}-${aliasEntry.shortName}`} className="space-y-1">
+                                                {aliasEntry.manualSkuAliases.length > 1 && (
+                                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                                    <span data-pm-multi-bind-badge className="inline-flex items-center rounded-full bg-amber-100 border border-amber-300 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-900">
+                                                      ผูกซ้อน {aliasEntry.manualSkuAliases.length} ตะกร้า
+                                                    </span>
+                                                    {!cloudMode && (
+                                                      <button type="button" data-pm-split-aliases className="text-[11px] font-extrabold text-[#4535b8] hover:underline" onClick={() => handleSplitRegistryAliases(platform, aliasEntry)}>
+                                                        แยกเป็น 1:1
+                                                      </button>
+                                                    )}
+                                                  </div>
+                                                )}
+                                                {aliasEntry.manualSkuAliases.map((pair, pairIdx) => (
+                                                  <div key={pairIdx} className="flex items-center gap-1.5 text-[11px] text-[#3d3a63] bg-[#faf9fe] border border-[#e6e1f7] rounded-lg px-2 py-1">
+                                                    <span className="truncate flex-1" title={[formatThaiDisplay(pair.productText), formatThaiDisplay(pair.variantText)].filter(Boolean).join(' / ')}>
+                                                      ผูก: {[formatThaiDisplay(pair.productText), formatThaiDisplay(pair.variantText)].filter(Boolean).join(' / ')}{rowAliasEntries.length > 1 ? ` → ${aliasEntry.shortName}` : ''}
+                                                    </span>
+                                                    {!cloudMode && (
+                                                      <button type="button" data-pm-unbind-row-alias className="text-red-600 font-bold shrink-0 hover:underline" onClick={() => handleUnbindRegistryRowAlias(platform, aliasEntry, pair)}>
+                                                        ปลดการผูก
+                                                      </button>
+                                                    )}
+                                                  </div>
+                                                ))}
+                                              </div>
+                                            ))}
+                                          </div>
+                                        );
+                                      })()}
                                     </td>
-                                    <td><input aria-label={`ชื่อภายใน ${productId} ${row.modelId || row.variantName || ''}`} className="pm-reg-input"
+                                    <td><input aria-label={`ชื่อภายใน ${productId} ${row.modelId || row.variantName || ''}`} list="pm-internal-name-options" className="pm-reg-input"
                                       value={draft} maxLength={150} disabled={!productId || registryAssignmentsBusy}
                                       placeholder="พิมพ์ชื่อบนป้ายแพ็ก..." onChange={event => setRegistryNameDrafts(prev =>
-                                        ({ ...prev, [key]: event.target.value }))} /></td>
+                                        ({ ...prev, [key]: event.target.value }))}
+                                      onKeyDown={event => {
+                                        if (event.key === 'Enter' && canSave) {
+                                          event.preventDefault();
+                                          handleSaveRegistryRowName(platform, row, saveEvidence, draft)
+                                            .catch(error => showToast('บันทึกไม่ได้: ' + error.message, 'error'));
+                                        }
+                                      }} /></td>
                                     <td>
                                       {nameConflict ? <span className="pm-reg-badge pm-reg-badge-red" title={`ชื่อขัดกัน: ${savedNames.join(' / ')} • ตรวจและยืนยันชื่อที่จะใช้`}><span className="pm-status-dot bg-[#cc3c4d]"></span>ขัดกัน</span>
                                         : assignment ? <span className="pm-reg-badge pm-reg-badge-green"><span className="pm-status-dot bg-[#22a06b]"></span>มีชื่อสำหรับจับคู่</span>
@@ -5263,9 +6031,9 @@
                           <div className="pm-pagination !bg-white/40 !border-t !border-white/80">
                             <p className="text-[12px] font-semibold text-[#5d5a7a]" aria-live="polite">แสดง {(registryNamePage - 1) * registryNamePageSize + (filteredRegistryNameRows.length ? 1 : 0)}–{Math.min(registryNamePage * registryNamePageSize, filteredRegistryNameRows.length)} จาก {filteredRegistryNameRows.length} แถว · ผูกแล้ว {selectedMarketplaceAssignmentCoverage}/{registryNameStats.all}</p>
                             <div className="flex items-center gap-2">
-                              <button type="button" className="pm-page-btn" disabled={registryNamePage <= 1} onClick={() => setRegistryNamePage(page => Math.max(1, page - 1))}>‹</button>
+                              <button type="button" aria-label="หน้าก่อนหน้า" className="pm-page-btn" disabled={registryNamePage <= 1} onClick={() => { setRegistryNamePage(page => Math.max(1, page - 1)); scrollToTop(); }}>‹</button>
                               <span className="text-xs font-bold text-[#25234a]">หน้า {registryNamePage}/{registryNamePageCount}</span>
-                              <button type="button" className="pm-page-btn" disabled={registryNamePage >= registryNamePageCount} onClick={() => setRegistryNamePage(page => Math.min(registryNamePageCount, page + 1))}>›</button>
+                              <button type="button" aria-label="หน้าถัดไป" className="pm-page-btn" disabled={registryNamePage >= registryNamePageCount} onClick={() => { setRegistryNamePage(page => Math.min(registryNamePageCount, page + 1)); scrollToTop(); }}>›</button>
                             </div>
                           </div>
                         </>
@@ -5276,7 +6044,7 @@
                       <summary className="cursor-pointer font-bold text-[13px] text-[#5d5a7a]">ดูข้อมูลทะเบียนต้นทาง (อ่านอย่างเดียว){!cloudMode && (marketplaceRegistry?.localProducts || []).length > 0 ? ` · สินค้า Local ${marketplaceRegistry.localProducts.length}` : ''}</summary>
                       {!cloudMode && (marketplaceRegistry?.localProducts || []).length > 0 && <div className="mt-3 p-3 rounded-2xl bg-white/60 border border-white text-xs text-[#5d5a7a]">
                         <div className="font-bold text-[#25234a] mb-1">สินค้าที่สร้างใน Local ({marketplaceRegistry.localProducts.length})</div>
-                        <div className="max-h-40 overflow-y-auto space-y-1">{marketplaceRegistry.localProducts.map(product => <div key={product.id} className="border-t border-white/80 pt-1"><span className="font-semibold text-[#25234a]">{product.productText}</span> · {product.shortName} ({product.platform})</div>)}</div>
+                        <div className="max-h-40 overflow-y-auto space-y-1">{marketplaceRegistry.localProducts.map(product => <div key={product.id} className="border-t border-white/80 pt-1"><span className="font-semibold text-[#25234a]">{formatThaiDisplay(product.productText)}</span> · {product.shortName} ({product.platform})</div>)}</div>
                       </div>}
                       <div className="flex flex-wrap items-center justify-between gap-2 mt-3 mb-2">
                         <div className="flex gap-2">
@@ -5292,6 +6060,103 @@
                   </section>
                 )}
 
+                {activeView === 'name-history' && (
+                  <section data-pm-view="name-history" className="pm-page">
+                    <div className="pm-open-head">
+                      <div>
+                        <h2 className="pm-page-title">ชื่อสินค้า</h2>
+                        <p className="pm-page-subtitle">ประวัติการแก้ไขชื่อสินค้า การปลด/แยก 1:1 และการนำเข้าไฟล์ล่าสุด (สูงสุด 500 รายการ)</p>
+                      </div>
+                    </div>
+                    <div className="mb-4">
+                      <div className="pm-tab-bar" role="tablist" aria-label="หมวดชื่อสินค้า">
+                        <button type="button" role="tab" aria-selected="false" className="pm-tab-btn" onClick={() => navigateView('sku')}>ตะกร้าที่ตั้งชื่อเอง <span className="opacity-65">({marketplaceRegistry?.localProducts?.length || 0})</span></button>
+                        <button type="button" role="tab" aria-selected="false" className="pm-tab-btn" onClick={() => navigateView('marketplace-registry')}>ทะเบียน Marketplace <span className="opacity-65">({marketplaceRegistrySummary?.[marketplaceRegistryPlatformFilter]?.productCount || 0})</span></button>
+                        <button type="button" role="tab" aria-selected="true" className="pm-tab-btn active" onClick={() => navigateView('name-history')}>ประวัติการแก้ไขและอัปเดต <span className="opacity-70">({nameHistory.length})</span></button>
+                      </div>
+                    </div>
+
+                    <div className="grid md:grid-cols-2 gap-4 mb-4">
+                      {!cloudMode && nameTransferPanel}
+                      <div className="pm-card p-6 flex flex-col gap-3">
+                        <h3 className="text-[16px] font-extrabold text-[#25234a]">อัปเดตทะเบียนล่าสุด</h3>
+                        {['SHOPEE', 'TIKTOK'].map(platform => {
+                          const info = marketplaceRegistrySummary?.[platform];
+                          return (
+                            <div key={platform} className="rounded-2xl bg-white/60 border border-white/90 px-4 py-3 flex items-center justify-between gap-3">
+                              <div>
+                                <div className="text-[13px] font-extrabold text-[#25234a]">{platform === 'TIKTOK' ? 'TikTok' : 'Shopee'}</div>
+                                <div className="text-[11px] font-medium text-[#7c7899]">{info?.captureDate ? `นำเข้าเมื่อ ${info.captureDate} · ร้าน ${info.shop || '-'}` : 'ยังไม่มีข้อมูลทะเบียน'}</div>
+                              </div>
+                              <div className="text-right">
+                                <div className="text-[18px] font-extrabold text-[#25234a]">{info?.productCount || 0}</div>
+                                <div className="text-[10px] font-semibold text-[#7c7899]">สินค้า</div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="pm-filter-toolbar">
+                      <div className="pm-tab-bar" role="group" aria-label="กรองประเภทประวัติ">
+                        {[
+                          { id: 'all', label: 'ทั้งหมด' },
+                          { id: 'add_edit', label: 'เพิ่ม/แก้ชื่อ' },
+                          { id: 'replace_unbind', label: 'แทนที่/ปลด' },
+                          { id: 'import', label: 'นำเข้าไฟล์' }
+                        ].map(chip => (
+                          <button key={chip.id} type="button" onClick={() => setNameHistoryFilter(chip.id)} className={`pm-tab-btn !min-h-[30px] !px-3.5 !text-[12px] ${nameHistoryFilter === chip.id ? 'active' : ''}`}>
+                            {chip.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="relative flex-1 min-w-[180px] max-w-[300px]">
+                        <PMIcon name="search" className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#7c7899] pointer-events-none"/>
+                        <input aria-label="ค้นหาประวัติการแก้ไข" type="search" value={nameHistorySearch} onChange={e => setNameHistorySearch(e.target.value)} placeholder="ค้นหาชื่อสินค้า รายละเอียด..." className="pm-input !py-1.5 !pl-8 !min-h-[36px] !text-[12px] w-full"/>
+                      </div>
+                    </div>
+
+                    {(() => {
+                      const q = formatThaiDisplay(nameHistorySearch).trim().toLocaleLowerCase();
+                      const filteredByGroup = nameHistoryApi ? nameHistoryApi.filterHistory(nameHistory, nameHistoryFilter) : [];
+                      const rows = q ? filteredByGroup.filter(ev => `${formatThaiDisplay(ev.summary)} ${formatThaiDisplay(ev.before)} ${formatThaiDisplay(ev.after)} ${ev.platform || ''} ${nameHistoryApi.actionLabel(ev.action)}`.toLocaleLowerCase().includes(q)) : filteredByGroup;
+                      return (
+                        <div className="pm-card overflow-hidden">
+                          {rows.length === 0 ? (
+                            <PMEmptyState icon="history" title="ยังไม่มีประวัติการแก้ไข" body="เมื่อมีการเพิ่ม แก้ชื่อ แทนที่ ปลดการผูก แยก 1:1 หรือนำเข้าไฟล์ ระบบจะบันทึกไว้ที่นี่อัตโนมัติ" />
+                          ) : (
+                            <div className="overflow-x-auto max-h-[600px] overflow-y-auto">
+                              <table data-pm-name-history-table className="pm-table w-full">
+                                <thead>
+                                  <tr>
+                                    <th style={{ width: '160px' }}>วัน-เวลา</th>
+                                    <th style={{ width: '130px' }}>การกระทำ</th>
+                                    <th style={{ width: '90px' }}>แพลตฟอร์ม</th>
+                                    <th>รายละเอียด</th>
+                                    <th style={{ width: '210px' }}>ก่อน → หลัง</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {rows.map(ev => (
+                                    <tr key={ev.id}>
+                                      <td className="text-[11px] font-mono text-slate-600 whitespace-nowrap">{new Date(ev.at).toLocaleString('th-TH')}</td>
+                                      <td><PMStatusPill tone="slate">{nameHistoryApi.actionLabel(ev.action)}</PMStatusPill></td>
+                                      <td>{ev.platform ? <PMStatusPill tone={ev.platform === 'TIKTOK' ? 'dark' : 'orange'}>{ev.platform === 'TIKTOK' ? 'TikTok' : 'Shopee'}</PMStatusPill> : <span className="text-xs text-slate-400">-</span>}</td>
+                                      <td className="text-[12px] font-semibold text-[#25234a] break-words">{formatThaiDisplay(ev.summary)}</td>
+                                      <td className="text-[11px] text-slate-600 break-words">{ev.before ? formatThaiDisplay(ev.before) : '-'} → <span className="font-bold text-[#25234a]">{ev.after ? formatThaiDisplay(ev.after) : '-'}</span></td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </section>
+                )}
+
                 {activeView === 'safety' && (
                   <section data-pm-view="safety" data-pm-layout-v4 className="pm-page">
                     <div className="pm-open-head">
@@ -5303,7 +6168,18 @@
                     </div>
 
                     <div className="pm-tools-grid mb-4">
-                      {!cloudMode && nameTransferPanel}
+                      {!cloudMode && (
+                        <div className="pm-card p-6 flex flex-col justify-between gap-4">
+                          <div className="flex items-start gap-3.5">
+                            <div className="pm-feature-icon !w-11 !h-11 !rounded-2xl !bg-[#e6e0ff] !text-[#5b4bd6] !border-0"><PMIcon name="history"/></div>
+                            <div className="min-w-0">
+                              <h3 className="text-[16px] font-extrabold text-[#25234a]">ย้ายชื่อสินค้าและประวัติการแก้ไข</h3>
+                              <p className="text-[13px] font-medium text-[#5d5a7a] mt-1">ย้ายชื่อระหว่างเครื่องและดูประวัติย้อนหลังรวมอยู่ที่หน้า ชื่อสินค้า → ประวัติการแก้ไขและอัปเดต</p>
+                            </div>
+                          </div>
+                          <div><button type="button" className="pm-secondary-btn" onClick={() => navigateView('name-history')}>ไปหน้าประวัติและย้ายชื่อสินค้า <PMIcon name="arrow-right" className="w-4 h-4"/></button></div>
+                        </div>
+                      )}
 
                       <div className="pm-card p-6 flex flex-col justify-between gap-4">
                         <div className="flex items-start gap-3.5">

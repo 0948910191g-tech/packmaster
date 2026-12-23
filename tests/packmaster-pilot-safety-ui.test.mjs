@@ -8,7 +8,7 @@ const mustInclude = (needle, message) => assert.ok(html.includes(needle), messag
 test('review screen keeps review diagnostics without a print guard', () => {
   mustInclude('<script src="./packmaster-pilot-safety.js"></script>');
   mustInclude('const pilotSafetyApi = window.PackMasterPilotSafety;');
-  mustInclude('data-pm-review-action-dock');
+  assert.doesNotMatch(html, /data-pm-review-action-dock/);
   mustInclude('ไม่บล็อกการพิมพ์');
   assert.doesNotMatch(html, /const printBlocked|รายการที่ยังต้องตรวจ|handleEmergencyPrint/);
   assert.doesNotMatch(html, /พิมพ์ Ready|พิมพ์เฉพาะรายการพร้อม|Save Ready PDF/);

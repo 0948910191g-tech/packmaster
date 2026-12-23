@@ -20,9 +20,30 @@
     [new RegExp(`คุณค${CORRUPT_THAI_MARK}า`, 'g'), 'คุณค่า']
   ];
 
+  const THAI_PUA_MAP = {
+    0xF700: 0x0E10,
+    0xF701: 0x0E34, 0xF702: 0x0E35, 0xF703: 0x0E36, 0xF704: 0x0E37,
+    0xF705: 0x0E48, 0xF706: 0x0E49, 0xF707: 0x0E4A, 0xF708: 0x0E4B, 0xF709: 0x0E4C,
+    0xF70A: 0x0E48, 0xF70B: 0x0E49, 0xF70C: 0x0E4A, 0xF70D: 0x0E4B, 0xF70E: 0x0E4C,
+    0xF70F: 0x0E0D, 0xF710: 0x0E31, 0xF711: 0x0E4D, 0xF712: 0x0E47,
+    0xF713: 0x0E48, 0xF714: 0x0E49, 0xF715: 0x0E4A, 0xF716: 0x0E4B, 0xF717: 0x0E4C,
+    0xF718: 0x0E38, 0xF719: 0x0E39, 0xF71A: 0x0E3A
+  };
+
   const formatReviewDisplayText = (value) => {
     let text = normalizeSpaces(value);
     if (!text) return '';
+    const skuNorm = (typeof window !== 'undefined' && window.PackMasterSkuNormalization)
+      ? window.PackMasterSkuNormalization
+      : (typeof globalThis !== 'undefined' ? globalThis.PackMasterSkuNormalization : null);
+    if (skuNorm && typeof skuNorm.repairThaiPdfGlyphs === 'function') {
+      text = skuNorm.repairThaiPdfGlyphs(text);
+    } else {
+      text = text.replace(/[\uF700-\uF71A]/g, g => {
+        const cp = THAI_PUA_MAP[g.codePointAt(0)];
+        return cp === undefined ? g : String.fromCodePoint(cp);
+      });
+    }
     try {
       text = text.normalize('NFC');
     } catch (error) {

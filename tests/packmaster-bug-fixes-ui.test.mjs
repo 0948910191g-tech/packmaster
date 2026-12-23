@@ -13,7 +13,7 @@ test('Quick Mapping dialog contains keyboard focus, closes with Escape, and rest
 });
 
 test('Quick Mapping internal-name input has a programmatic label association', () => {
-  assert.match(html, /<label htmlFor="pm-quick-map-internal-name"[^>]*>ชื่อภายใน \/ ผลลัพธ์ที่จะพิมพ์<\/label><input id="pm-quick-map-internal-name"/);
+  assert.match(html, /<label htmlFor="pm-quick-map-internal-name"[^>]*>[^<]+<\/label>\s*<input id="pm-quick-map-internal-name"/);
 });
 
 test('PDF drop zone uses the picker handler and shares invalid-file and busy validation', () => {

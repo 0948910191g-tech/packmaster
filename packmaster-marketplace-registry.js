@@ -202,6 +202,25 @@
     return next;
   };
 
+  const updateLocalProduct = (candidate, id, nextShortName) => {
+    const store = validateStore(candidate);
+    const cleanName = String(nextShortName || '').trim();
+    if (!hasText(id) || !cleanName) throw new Error('Invalid Local product update');
+    const prior = store.localProducts || [];
+    const found = prior.some(row => row.id === id);
+    if (!found) throw new Error('Local product not found');
+    const nextLocal = prior.map(row => row.id === id ? { ...row, shortName: cleanName } : row);
+    return validateStore({ ...store, localProducts: nextLocal });
+  };
+
+  const deleteLocalProduct = (candidate, id) => {
+    const store = validateStore(candidate);
+    const prior = store.localProducts || [];
+    const nextLocal = prior.filter(row => row.id !== id);
+    if (nextLocal.length === prior.length) throw new Error('Local product not found');
+    return validateStore({ ...store, localProducts: nextLocal });
+  };
+
   const replacePlatformRegistry = (currentStore, sourceRegistry, now = new Date()) => {
     const store = currentStore == null ? createEmptyStore(now) : validateStore(currentStore);
     const registry = validatePlatformRegistry(sourceRegistry);
@@ -305,6 +324,8 @@
     saveStore,
     getNameableRows,
     addLocalProduct,
+    updateLocalProduct,
+    deleteLocalProduct,
     getSummary
   };
 });

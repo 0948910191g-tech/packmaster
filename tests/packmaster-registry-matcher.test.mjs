@@ -451,10 +451,13 @@ test('explicit local SKU alias pairs persist and resolve only while selected reg
   assert.equal(matcher.match(catalog, 'TIKTOK', pdfItem, first, identity).status, 'matched');
   assert.equal(matcher.match(catalog, 'TIKTOK', sameSkuOtherTitle, first, identity).status, 'unmatched');
   assert.equal(matcher.match(catalog, 'TIKTOK', thirdItem, first, identity).status, 'unmatched');
-  const second = matcher.upsertManualSkuAlias(first, catalog, 'TIKTOK', pdfItemSecondSku, selected, 'HOYA Value 5', identity);
-  assert.equal(second.entries[0].manualSkuAliases.length, 2, 'a second exact PDF SKU preserves the first alias pair');
+  assert.throws(
+    () => matcher.upsertManualSkuAlias(first, catalog, 'TIKTOK', pdfItemSecondSku, selected, 'HOYA Value 5', identity),
+    err => err.code === 'registry_alias_already_bound'
+  );
+  const second = matcher.upsertManualSkuAlias(first, catalog, 'TIKTOK', pdfItemSecondSku, selected, 'HOYA Value 5', identity, { replaceExistingAlias: true });
+  assert.equal(second.entries[0].manualSkuAliases.length, 1, '1:1 replace keeps a single exact PDF SKU alias on the row');
   assert.equal(matcher.match(catalog, 'TIKTOK', pdfItemSecondSku, second, identity).rule.shortName, 'HOYA Value 5');
-  assert.equal(matcher.match(catalog, 'TIKTOK', { ...pdfItem, orderOnlyName: 'Order label' }, second, identity).rule.shortName, 'HOYA Value 5');
 
   const otherSelected = { platform: 'TIKTOK', productId: 'listing-wholesale', productName: 'HOYA Baby Wipes Wholesale', modelId: null, variantName: '50 ห่อ' };
   const otherPair = matcher.upsertManualSkuAlias(second, catalog, 'TIKTOK', sameSkuOtherTitle, otherSelected, 'HOYA Wholesale', identity);
@@ -463,7 +466,7 @@ test('explicit local SKU alias pairs persist and resolve only while selected reg
 
   const storage = new Map([[matcher.LOCAL_ASSIGNMENTS_KEY, JSON.stringify(otherPair)]]);
   const reloaded = matcher.loadLocalAssignments({ getItem: key => storage.get(key) ?? null });
-  assert.equal(matcher.match(catalog, 'TIKTOK', pdfItem, reloaded, identity).rule.shortName, 'HOYA Value 5');
+  assert.notEqual(matcher.match(catalog, 'TIKTOK', pdfItem, reloaded, identity).status, 'matched', 'replaced first alias no longer matches');
   assert.equal(matcher.match(catalog, 'TIKTOK', pdfItemSecondSku, reloaded, identity).rule.shortName, 'HOYA Value 5');
   assert.equal(matcher.match(catalog, 'TIKTOK', sameSkuOtherTitle, reloaded, identity).rule.shortName, 'HOYA Wholesale');
   const renamed = matcher.upsertAssignment(reloaded, 'TIKTOK', {
@@ -471,22 +474,21 @@ test('explicit local SKU alias pairs persist and resolve only while selected reg
     candidate: { platform: 'TIKTOK', productId: 'listing-5-pack', modelId: 'model-5-pack', variantName: '5 ห่อ 400 แผ่น' }
   }, 'HOYA Value Five');
   const reloadedAfterRename = matcher.validateAssignments(JSON.parse(JSON.stringify(renamed)));
-  assert.equal(reloadedAfterRename.entries.find(entry => entry.productId === 'listing-5-pack').manualSkuAliases.length, 2);
-  assert.equal(matcher.match(catalog, 'TIKTOK', pdfItem, reloadedAfterRename, identity).rule.shortName, 'HOYA Value Five');
+  assert.equal(reloadedAfterRename.entries.find(entry => entry.productId === 'listing-5-pack').manualSkuAliases.length, 1);
   assert.equal(matcher.match(catalog, 'TIKTOK', pdfItemSecondSku, reloadedAfterRename, identity).rule.shortName, 'HOYA Value Five');
 
   const changed = identity.buildIndex(registryApi.replacePlatformRegistry(registryApi.createEmptyStore(), source('TIKTOK', ['HOYA Value Pack 5'])), registryApi);
-  assert.equal(matcher.match(changed, 'TIKTOK', pdfItem, reloaded, identity).status, 'ambiguous');
-  assert.equal(matcher.match(changed, 'TIKTOK', pdfItem, reloaded, identity).reason, 'registry_identity_changed');
+  assert.equal(matcher.match(changed, 'TIKTOK', pdfItemSecondSku, reloaded, identity).status, 'ambiguous');
+  assert.equal(matcher.match(changed, 'TIKTOK', pdfItemSecondSku, reloaded, identity).reason, 'registry_identity_changed');
   const variantChangedStore = structuredClone(store);
   variantChangedStore.platforms.TIKTOK.skuRows.find(row => row.productId === 'listing-5-pack').variantName = '3 ห่อ 240 แผ่น';
   const variantChanged = identity.buildIndex(variantChangedStore, registryApi);
-  assert.equal(matcher.match(variantChanged, 'TIKTOK', pdfItem, reloaded, identity).reason, 'registry_identity_changed',
+  assert.equal(matcher.match(variantChanged, 'TIKTOK', pdfItemSecondSku, reloaded, identity).reason, 'registry_identity_changed',
     'a stable model/listing ID does not mask a changed variant');
   const titleChangedStore = structuredClone(store);
   titleChangedStore.platforms.TIKTOK.skuRows.find(row => row.productId === 'listing-5-pack').productName = 'HOYA Baby Wipes New Listing';
   const titleChanged = identity.buildIndex(titleChangedStore, registryApi);
-  assert.equal(matcher.match(titleChanged, 'TIKTOK', pdfItem, reloaded, identity).reason, 'registry_identity_changed',
+  assert.equal(matcher.match(titleChanged, 'TIKTOK', pdfItemSecondSku, reloaded, identity).reason, 'registry_identity_changed',
     'a stable listing ID does not mask a changed registry product title');
 });
 

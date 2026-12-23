@@ -12,11 +12,11 @@ assert.match(html, /ReviewDisplayOrders/, 'Review must expose a presentation-onl
 assert.match(html, /\.sort\(\(a, b\) =>/, 'Exception Mode display list must sort by exception priority without mutating MappedOrders');
 assert.match(html, /data-pm-exception-mode/, 'Exception Mode banner/marker must exist');
 assert.match(html, /ออกจากโหมดตรวจปัญหา/, 'Exception Mode must be explicitly dismissible');
-assert.match(html, /data-pm-review-action-bar/, 'Review completion action bar must exist');
-assert.match(html, /data-pm-review-action-dock/, 'Review completion action must expose a stable dock marker');
+assert.doesNotMatch(html, /data-pm-review-action-bar/, 'Redundant bottom review action bar must be removed');
+assert.doesNotMatch(html, /data-pm-review-action-dock/, 'Redundant bottom review action dock must be removed');
 assert.match(css, /\.pm-review-action-wrap \{ position: static;/, 'Review completion action must stay in normal flow and never cover labels');
 assert.doesNotMatch(css, /\.pm-review-action-wrap \{ position: fixed;/, 'Review action dock must not overlay content');
-assert.match(html, /ตรวจ \{exceptionRows\.length\} รายการ/, 'Review action must offer optional inspection for unresolved work');
+assert.match(html, /ตรวจรายการ/, 'Review action must offer optional inspection for unresolved work');
 assert.match(html, /ไม่บล็อกการพิมพ์/, 'Review action must state that exceptions do not block output');
 assert.match(html, /<option value="REVIEW_QTY">Qty<\/option>/, 'Qty Exception filter must use the real exception type emitted by packmaster-exceptions.js');
 assert.match(html, /<option value="REVIEW_SKU">SKU<\/option>/, 'SKU Exception filter must use the real exception type emitted by packmaster-exceptions.js');

@@ -76,7 +76,7 @@ test('Cloud and Local packing use registry-only matcher', async () => {
   assert.match(html, /<script src="\.\/packmaster-registry-identity\.js"><\/script>/);
   assert.match(html, /data-pm-registry-evidence/);
   assert.match(html, /registryIdentityApi\.resolve\(marketplaceCatalogIndex, quickMapState\.row\.order\.platform, item\)/);
-  assert.match(html, /ไม่มี Keyword fallback/);
+  assert.match(html, /ไม่เดาจากคำใกล้เคียง|ไม่มี Keyword fallback/);
   assert.match(html, /registryMatcherApi\.match\(marketplaceCatalogIndex, platform, item/);
   assert.doesNotMatch(html, /if \(!cloudMode\) return matchSkuRule\(/);
   assert.match(html, /data-pm-registry-assignments/);

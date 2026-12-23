@@ -350,7 +350,17 @@
     }
     const existingAliases = base.manualSkuAliases || [];
     const samePair = existingAliases.some(existing => aliasKey(platform, existing) === aliasKey(platform, pair));
-    const incoming = { ...base, variantName: candidate.variantName, shortName: shortName.trim(), manualSkuAliases: samePair ? existingAliases : [...existingAliases, pair],
+    if (existingAliases.length > 0 && !samePair && !options.replaceExistingAlias) {
+      const err = new Error('แถวทะเบียนนี้ผูกข้อความไว้แล้ว — ระบบล็อก 1:1 ไม่ให้ผูกซ้อน กรุณาเลือกแทนที่ของเดิม (Replace) หรือสร้างรายการแยกอิสระ');
+      err.code = 'registry_alias_already_bound';
+      err.existingAliases = existingAliases.map(existing => ({ ...existing }));
+      err.existingShortName = base.shortName;
+      throw err;
+    }
+    const nextAliases = samePair
+      ? existingAliases
+      : (options.replaceExistingAlias ? [pair] : [...existingAliases, pair]);
+    const incoming = { ...base, variantName: candidate.variantName, shortName: shortName.trim(), manualSkuAliases: nextAliases,
       manualSkuRegistryProductName: registryProductName };
     // A confirmed title is stored on every alias-bearing entry of this row, so none keeps the old title.
     const nextEntries = store.entries.filter(entry => entry !== base).map(entry => sameManualTarget(entry, candidate)
@@ -360,7 +370,7 @@
     return validateAssignments({ ...store, version: 2, entries: nextEntries });
   }
 
-  function contradictsLabel(item, shortName) {
+  function contradictsLabelDetail(item, shortName) {
     const key = value => normalizeMatchKey(value).normalize('NFC').replace(/ํ้า|้ํา/g, '้ำ');
     const source = key(item.catalogPair?.[1] || item.text);
     const name = key(shortName);
@@ -369,13 +379,30 @@
       const right = patterns.filter(re => re.test(name));
       return left.length === 1 && right.length === 1 && left[0] !== right[0];
     };
-    if (different([/ชมพู|เด้งชม/, /ม่วง/]) ||
-        different([/WHITEMUSK/, /ENGLISHPEAR|กลิ่นENGLISH|ถุงมือENGLISH/, /ออริจินอล/, /JASMINE|มะลิ/, /LAVENDER|ลาเวนเดอร์/]) ||
-        different([/ไม่มีน้ำหอม/, /(?<!ไม่)มีน้ำหอม/])) return true;
+    if (different([/ชมพู|เด้งชม/, /ม่วง/])) {
+      return `สีบนป้ายไม่ตรงกับชื่อที่ตั้ง ("${shortName}")`;
+    }
+    if (different([/WHITEMUSK/, /ENGLISHPEAR|กลิ่นENGLISH|ถุงมือENGLISH/, /ออริจินอล/, /JASMINE|มะลิ/, /LAVENDER|ลาเวนเดอร์/])) {
+      return `กลิ่นบนป้ายไม่ตรงกับชื่อที่ตั้ง ("${shortName}")`;
+    }
+    if (different([/ไม่มีน้ำหอม/, /(?<!ไม่)มีน้ำหอม/])) {
+      return `สูตรน้ำหอมบนป้ายไม่ตรงกับชื่อที่ตั้ง ("${shortName}")`;
+    }
     // If the printed title and variant give different volumes, require human review.
     const litres = text => [...text.matchAll(/(\d+(?:\.\d+)?)(?:ลิตร|L(?![A-Z]))/g)].map(m => Number(m[1]));
     const volumes = new Set(litres(key(item.text)));
-    if (volumes.size > 1 || (volumes.size && litres(name).some(v => !volumes.has(v)))) return true;
+    if (volumes.size > 1) {
+      const titleVols = item.catalogPair?.[0] ? litres(key(item.catalogPair[0])) : [];
+      const variantVols = item.catalogPair?.[1] ? litres(key(item.catalogPair[1])) : [];
+      if (titleVols.length > 0 && variantVols.length > 0 && titleVols[0] !== variantVols[0]) {
+        return `ข้อความบนป้ายขัดกันเอง: หัวข้อ ${titleVols[0]} ลิตร แต่ตัวเลือก ${variantVols[0]}L`;
+      }
+      return `ปริมาตรบนป้ายขัดกันเอง: ${[...volumes].map(v => `${v}L`).join(' vs ')}`;
+    }
+    const nameVols = litres(name);
+    if (volumes.size && nameVols.some(v => !volumes.has(v))) {
+      return `ปริมาตรบนป้าย (${[...volumes].map(v => `${v}L`).join(', ')}) ไม่ตรงกับชื่อที่ตั้ง ("${shortName}")`;
+    }
     const packs = text => {
       const values = [...text.matchAll(/(\d+)ห่อ(?:แถม(\d+))?/g)];
       return values.length === 1 ? Number(values[0][1]) + Number(values[0][2] || 0) : null;
@@ -385,7 +412,81 @@
     const count = source.includes('ห่อ') ? packs(source) : packs(key(item.catalogPair?.[0] || ''));
     const shorthand = name.match(/^(?:เด้งม่วง|เด้งชม(?:พู)?|ม่วง|ชม(?:พู)?|HOYAVALUE)([1-9]\d*)$/);
     const expected = shorthand ? Number(shorthand[1]) : packs(name);
-    return count !== null && expected !== null && count !== expected;
+    if (count !== null && expected !== null && count !== expected) {
+      return `จำนวนห่อบนป้าย (${count} ห่อ) ไม่ตรงกับชื่อที่ตั้ง ("${shortName}" = ${expected} ห่อ)`;
+    }
+    return null;
+  }
+
+  function contradictsLabel(item, shortName) {
+    return Boolean(contradictsLabelDetail(item, shortName));
+  }
+
+  function formatConflictReason(input) {
+    if (!input) return 'ตรวจสอบ SKU';
+    const detail = input.conflictDetail || input;
+    const reason = input.reason || detail.reason || '';
+    const summary = typeof detail.summary === 'string' ? detail.summary.trim() : '';
+    if (summary) return summary;
+    const candidateNames = [...new Set((Array.isArray(detail.candidates) ? detail.candidates : [])
+      .map(c => String(typeof c === 'string' ? c : c?.shortName || '').trim())
+      .filter(Boolean))];
+    const count = Number(input.evidence?.candidateCount || detail.candidateCount || 0);
+    if (reason === 'registry_name_conflict_or_stale') {
+      return candidateNames.length >= 2
+        ? `ชื่อเก่าในระบบไม่ตรงกัน: "${candidateNames.join('" vs "')}"`
+        : 'ชื่อที่ผูกไว้ในทะเบียนขัดกันหรือไม่ตรงกัน';
+    }
+    if (reason === 'legacy_name_conflict') {
+      return candidateNames.length >= 2
+        ? `ชื่อขัดกัน: "${candidateNames.join('" vs "')}"`
+        : 'ชื่อใหม่และชื่อเดิมในระบบขัดกัน';
+    }
+    if (reason === 'label_name_conflict') {
+      return 'ข้อความบนป้ายขัดกันเองหรือขัดกับชื่อที่ตั้งไว้';
+    }
+    if (reason === 'duplicate_seller_sku') {
+      return count > 0 ? `พบ Seller SKU ซ้ำ ${count} รายการในทะเบียน` : 'พบ Seller SKU ซ้ำหลายรายการในทะเบียน';
+    }
+    if (reason === 'duplicate_catalog_text') {
+      return count > 0 ? `พบชื่อสินค้า/ตัวเลือกซ้ำ ${count} รายการในทะเบียน` : 'พบชื่อสินค้า/ตัวเลือกซ้ำหลายรายการในทะเบียน';
+    }
+    if (reason === 'local_catalog_conflict') {
+      return 'พบข้อมูลสินค้า Local ซ้ำหรือชนกับทะเบียน Marketplace';
+    }
+    if (reason === 'duplicate_manual_sku_alias') {
+      return 'พบข้อความจับคู่ซ้ำหลายรายการในทะเบียน';
+    }
+    if (reason === 'registry_identity_changed') {
+      return 'ชื่อสินค้าในทะเบียนเปลี่ยนไปจากตอนที่ผูกไว้ — กรุณายืนยันใหม่';
+    }
+    if (reason === 'legacy_identity_conflict') {
+      return 'ข้อความเดิมในระบบจับคู่ได้หลายรายการที่ขัดกัน';
+    }
+    return reason ? `ตรวจสอบ SKU (${reason})` : 'ตรวจสอบ SKU';
+  }
+
+  function makeConflictDetail(reason, { summary = '', candidates = [], evidence = null } = {}) {
+    const cleanCandidates = [];
+    const seen = new Set();
+    for (const c of candidates) {
+      const shortName = String(c?.shortName || '').trim();
+      if (!shortName) continue;
+      const pairKey = c?.aliasPair
+        ? `${normalizeSku(c.aliasPair.sellerSku)}|${normalizeCatalogPart(c.aliasPair.productText)}|${normalizeCatalogPart(c.aliasPair.variantText)}`
+        : '';
+      const key = `${shortName}::${c?.source || ''}::${c?.localProductId || c?.assignmentKey || ''}::${pairKey}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      cleanCandidates.push({ ...c, shortName });
+    }
+    const detail = {
+      reason,
+      summary: summary || formatConflictReason({ reason, evidence, conflictDetail: { reason, candidates: cleanCandidates } }),
+      candidates: cleanCandidates
+    };
+    if (evidence?.candidateCount) detail.candidateCount = Number(evidence.candidateCount);
+    return detail;
   }
 
   // A stored legacy key may only reorder this row, never substitute another item.
@@ -425,26 +526,121 @@
       !contradictsLabel(item, legacy);
   }
 
+  function findPreSplitShopeeMatches(index, item, assignments, identityApi, prepared) {
+    if (!item?.text) return { matched: [], ambiguous: null };
+    const store = prepared && prepared.source === assignments ? prepared.store : validateAssignments(assignments);
+    const candidateTexts = new Set();
+    for (const row of (index?.SHOPEE?.localProducts || [])) {
+      if (!normalizeSku(row.sellerSku) && !String(row.variantText || '').trim() &&
+          row.productText && sameRowContent(row.productText, item.text)) {
+        candidateTexts.add(row.productText);
+      }
+    }
+    for (const entry of store.entries) {
+      if (entry.platform !== 'SHOPEE' || !Array.isArray(entry.manualSkuAliases)) continue;
+      for (const pair of entry.manualSkuAliases) {
+        if (!normalizeSku(pair.sellerSku) && !String(pair.variantText || '').trim() &&
+            pair.productText && sameRowContent(pair.productText, item.text)) {
+          candidateTexts.add(pair.productText);
+        }
+      }
+    }
+    const matched = [];
+    for (const savedText of candidateTexts) {
+      const res = matchExact(index, 'SHOPEE', { text: savedText }, assignments, identityApi, prepared);
+      if (res.status === 'ambiguous') {
+        return { matched: [], ambiguous: res };
+      }
+      if (res.status === 'matched' && ['local_product_exact_verified', 'registry_manual_alias_exact_verified'].includes(res.reason)) {
+        matched.push({ ...res, legacyRowMatch: true });
+      }
+    }
+    return { matched, ambiguous: null };
+  }
+
   function match(index, platform, item, assignments, identityApi, prepared) {
     const current = matchExact(index, platform, item, assignments, identityApi, prepared);
     if (platform !== 'SHOPEE' || !item?.text || !identityApi?.resolve) return current;
-    const conflict = reason => ({ status: 'ambiguous', reason, evidence: current.evidence });
+    const conflict = (reason, detailOpts = {}) => ({
+      status: 'ambiguous',
+      reason,
+      evidence: current.evidence,
+      conflictDetail: makeConflictDetail(reason, { evidence: current.evidence, ...detailOpts })
+    });
+    const toCandidate = (res, fallbackSource, extra = {}) => {
+      const hasRegistryAssignment = res.assignment && !res.assignment.localProductId && res.assignment.platform;
+      return {
+        shortName: res.rule.shortName,
+        source: res.identityType || fallbackSource,
+        localProductId: res.assignment?.localProductId || null,
+        assignmentKey: hasRegistryAssignment ? assignmentKey(res.assignment) : null,
+        aliasPair: res.matchedAliasPair || null,
+        ...extra
+      };
+    };
     let selected = current;
+    const canRetryLegacy = (current.reason === 'catalog_text_not_found' ||
+        current.reason === 'manual_alias_catalog_pair_mismatch' ||
+        current.status === 'matched') &&
+      !identityApi.extractSellerSku?.(platform, item);
     // Only retry an absent catalog key. Never override identity or assignment errors.
     if (item.legacyRowText && typeof item.legacyRowText === 'string' &&
-        (current.reason === 'catalog_text_not_found' || current.status === 'matched') &&
-        !identityApi.extractSellerSku?.(platform, item) && sameRowContent(item.legacyRowText, item.text)) {
+        canRetryLegacy && sameRowContent(item.legacyRowText, item.text)) {
       const legacy = matchExact(index, platform, { text: item.legacyRowText }, assignments, identityApi, prepared);
-      if (legacy.status === 'ambiguous') return conflict('legacy_identity_conflict');
+      if (legacy.status === 'ambiguous') return conflict('legacy_identity_conflict', {
+        summary: legacy.conflictDetail?.summary || undefined,
+        candidates: legacy.conflictDetail?.candidates || []
+      });
       if (legacy.status === 'matched' && ['local_product_exact_verified', 'registry_manual_alias_exact_verified'].includes(legacy.reason)) {
         if (current.status === 'matched') {
-          if (!equivalentShopeeNames(item, current.rule.shortName, legacy.rule.shortName))
-            return conflict('legacy_name_conflict');
+          if (!equivalentShopeeNames(item, current.rule.shortName, legacy.rule.shortName)) {
+            return conflict('legacy_name_conflict', {
+              candidates: [
+                toCandidate(current, 'current'),
+                toCandidate(legacy, 'legacy', { legacyRowText: item.legacyRowText })
+              ]
+            });
+          }
         } else selected = { ...legacy, legacyRowMatch: true };
       }
     }
-    return selected.status === 'matched' && contradictsLabel(item, selected.rule.shortName)
-      ? conflict('label_name_conflict') : selected;
+    // Recover pre-column-split single-string Shopee entries when catalogPair matches exact row content.
+    if (canRetryLegacy && Array.isArray(item.catalogPair) && item.catalogPair[0]) {
+      const { matched: preSplit, ambiguous: preSplitAmbiguous } = findPreSplitShopeeMatches(index, item, assignments, identityApi, prepared);
+      if (preSplitAmbiguous) {
+        return conflict(preSplitAmbiguous.reason || 'legacy_identity_conflict', {
+          summary: preSplitAmbiguous.conflictDetail?.summary || undefined,
+          candidates: preSplitAmbiguous.conflictDetail?.candidates || []
+        });
+      }
+      if (preSplit.length > 0) {
+        const pool = selected.status === 'matched' ? [selected, ...preSplit] : preSplit;
+        const distinct = [];
+        for (const entry of pool) {
+          if (!distinct.some(prev => equivalentShopeeNames(item, prev.rule.shortName, entry.rule.shortName))) {
+            distinct.push(entry);
+          }
+        }
+        if (distinct.length > 1) {
+          return conflict('legacy_name_conflict', {
+            candidates: pool.map(entry => toCandidate(entry, entry === selected ? 'current' : 'legacy'))
+          });
+        }
+        if (selected.status !== 'matched') {
+          selected = preSplit[0];
+        }
+      }
+    }
+    if (selected.status === 'matched') {
+      const labelReason = contradictsLabelDetail(item, selected.rule.shortName);
+      if (labelReason) {
+        return conflict('label_name_conflict', {
+          summary: labelReason,
+          candidates: [{ shortName: selected.rule.shortName, source: selected.identityType || 'matched' }]
+        });
+      }
+    }
+    return selected;
   }
 
   function matchExact(index, platform, item, assignments, identityApi, prepared) {
@@ -461,7 +657,15 @@
         normalizeCatalogPart(row.variantText) === normalizeCatalogPart(localPair[1]) &&
         normalizeSku(row.sellerSku) === normalizeSku(localSku));
       if (localMatches.length > 1 || (localMatches.length === 1 && evidence.status !== 'not_found')) {
-        return { status: 'ambiguous', reason: 'local_catalog_conflict', evidence };
+        return {
+          status: 'ambiguous',
+          reason: 'local_catalog_conflict',
+          evidence,
+          conflictDetail: makeConflictDetail('local_catalog_conflict', {
+            evidence,
+            candidates: localMatches.map(row => ({ shortName: row.shortName, source: 'local_product', localProductId: row.id }))
+          })
+        };
       }
       if (localMatches.length === 1) {
         const row = localMatches[0];
@@ -481,7 +685,15 @@
       const matchingAliases = store.entries.filter(entry => entry.platform === platform &&
         (entry.manualSkuAliases || []).some(pair => aliasKey(platform, pair) === aliasKey(platform, sourceAlias)));
       if (matchingAliases.length > 1) {
-        return { status: 'ambiguous', reason: 'duplicate_manual_sku_alias', evidence };
+        return {
+          status: 'ambiguous',
+          reason: 'duplicate_manual_sku_alias',
+          evidence,
+          conflictDetail: makeConflictDetail('duplicate_manual_sku_alias', {
+            evidence,
+            candidates: matchingAliases.map(entry => ({ shortName: entry.shortName, source: 'manual_alias', assignmentKey: assignmentKey(entry) }))
+          })
+        };
       }
       if (matchingAliases.length === 1) {
         const assignment = matchingAliases[0];
@@ -490,18 +702,38 @@
           (row.variantName || null) === (assignment.variantName || null) &&
           String(row.productName || '').trim() === assignment.manualSkuRegistryProductName;
         if (currentRows.filter(sameCurrentTarget).length !== 1) {
-          return { status: 'ambiguous', reason: 'registry_identity_changed', evidence };
+          return {
+            status: 'ambiguous',
+            reason: 'registry_identity_changed',
+            evidence,
+            conflictDetail: makeConflictDetail('registry_identity_changed', {
+              evidence,
+              candidates: [{ shortName: assignment.shortName, source: 'manual_alias', assignmentKey: assignmentKey(assignment) }]
+            })
+          };
         }
         const matchedRow = currentRows.find(sameCurrentTarget);
         const rowSku = normalizeSku(matchedRow?.sellerSku);
-        const hasConflictingEntry = store.entries.some(entry =>
+        const conflictingEntries = store.entries.filter(entry =>
           entry.platform === platform &&
           (sameTarget(entry, assignment, platform) || (rowSku && assignmentKey(entry) === JSON.stringify(['seller_sku', platform, rowSku]))) &&
           entry.shortName !== assignment.shortName
         );
-        if (hasConflictingEntry) {
-          return { status: 'ambiguous', reason: 'registry_name_conflict_or_stale', evidence };
+        if (conflictingEntries.length > 0) {
+          return {
+            status: 'ambiguous',
+            reason: 'registry_name_conflict_or_stale',
+            evidence,
+            conflictDetail: makeConflictDetail('registry_name_conflict_or_stale', {
+              evidence,
+              candidates: [
+                { shortName: assignment.shortName, source: 'manual_alias', assignmentKey: assignmentKey(assignment) },
+                ...conflictingEntries.map(entry => ({ shortName: entry.shortName, source: entry.identityType || 'registry', assignmentKey: assignmentKey(entry) }))
+              ]
+            })
+          };
         }
+        const matchedAliasPair = (assignment.manualSkuAliases || []).find(pair => aliasKey(platform, pair) === aliasKey(platform, sourceAlias)) || null;
         return {
           status: 'matched',
           reason: 'registry_manual_alias_exact_verified',
@@ -509,16 +741,19 @@
           sellerSku: normalizeSku(sourceSku) || null,
           evidence,
           assignment: { ...assignment },
+          matchedAliasPair: matchedAliasPair ? { ...matchedAliasPair } : null,
           rule: { keyword: normalizeSku(sourceSku) || sourcePair.join(' | '), shortName: assignment.shortName }
         };
       }
     }
 
     if (evidence.status === 'ambiguous') {
+      const ambReason = evidence.reason || 'duplicate_registry_identity';
       return {
         status: 'ambiguous',
-        reason: evidence.reason || 'duplicate_registry_identity',
-        evidence
+        reason: ambReason,
+        evidence,
+        conflictDetail: makeConflictDetail(ambReason, { evidence })
       };
     }
 
@@ -572,7 +807,13 @@
       // The full text of the alias row is that row only when the PDF Seller SKU is the one the alias was saved with
       // (empty for a text-only alias) and the registry title is still the one the alias was saved under.
       const titleMatches = entry => String(entry.manualSkuRegistryProductName || '').trim() === String(aliasCatalogEvidence?.candidate?.productName || '').trim();
-      const exactAliasRow = exactRowText
+      // B3: a truncated ("...") label of the alias row's OWN original product still matches that row
+      // when its variant matches and the row title has not changed. Genuinely different baskets stay refused.
+      const ownEllipsisRowText = !exactRowText && aliasCatalogEvidence?.status === 'found' &&
+        aliasCatalogEvidence.reason === 'ellipsis_catalog_match' &&
+        normalizeCatalogPart(sourcePair[1] || '') === normalizeCatalogPart(aliasCatalogEvidence.candidate.variantName || '') &&
+        !contradictsLabel(item, (aliasEntries.find(entry => reachesAliasRow(entry) && titleMatches(entry)) || {}).shortName || '');
+      const exactAliasRow = (exactRowText || ownEllipsisRowText)
         ? aliasEntries.find(entry => reachesAliasRow(entry) && titleMatches(entry) &&
             entry.manualSkuAliases.some(pair => normalizeSku(pair.sellerSku) === normalizeSku(sourceSku)))
         : null;
@@ -580,7 +821,18 @@
         const rowSku = normalizeSku(aliasCatalogEvidence.candidate.sellerSku);
         const skuEntry = rowSku ? store.entries.find(entry => assignmentKey(entry) === JSON.stringify(['seller_sku', platform, rowSku])) : null;
         if (skuEntry && skuEntry.shortName !== exactAliasRow.shortName) {
-          return { status: 'ambiguous', reason: 'registry_name_conflict_or_stale', evidence: aliasCatalogEvidence };
+          return {
+            status: 'ambiguous',
+            reason: 'registry_name_conflict_or_stale',
+            evidence: aliasCatalogEvidence,
+            conflictDetail: makeConflictDetail('registry_name_conflict_or_stale', {
+              evidence: aliasCatalogEvidence,
+              candidates: [
+                { shortName: skuEntry.shortName, source: 'seller_sku', assignmentKey: assignmentKey(skuEntry) },
+                { shortName: exactAliasRow.shortName, source: 'manual_alias', assignmentKey: assignmentKey(exactAliasRow) }
+              ]
+            })
+          };
         }
         return {
           status: 'matched', reason: 'registry_catalog_exact_verified',
@@ -591,7 +843,19 @@
       }
       // The alias row's registry title changed: the stored title must be confirmed again before it matches.
       if (aliasEntries.some(entry => reachesAliasRow(entry) && !titleMatches(entry))) {
-        return { status: 'ambiguous', reason: 'registry_identity_changed', evidence: aliasCatalogEvidence };
+        return {
+          status: 'ambiguous',
+          reason: 'registry_identity_changed',
+          evidence: aliasCatalogEvidence,
+          conflictDetail: makeConflictDetail('registry_identity_changed', {
+            evidence: aliasCatalogEvidence,
+            candidates: aliasEntries.filter(entry => reachesAliasRow(entry) && !titleMatches(entry)).map(entry => ({
+              shortName: entry.shortName,
+              source: 'manual_alias',
+              assignmentKey: assignmentKey(entry)
+            }))
+          })
+        };
       }
       if (aliasEntries.some(entry => reachesAliasRow(entry) ||
           entry.manualSkuAliases.some(pair =>
@@ -622,7 +886,15 @@
       : store.entries.find(entry => assignmentKey(entry) === catalogKey);
     if (canonical.identityType === 'seller_sku' && catalogAssignment &&
         (!assignment || catalogAssignment.shortName !== assignment.shortName)) {
-      return { status: 'ambiguous', reason: 'registry_name_conflict_or_stale', evidence };
+      const candidates = [];
+      if (assignment?.shortName) candidates.push({ shortName: assignment.shortName, source: 'seller_sku', assignmentKey: key });
+      candidates.push({ shortName: catalogAssignment.shortName, source: 'catalog_row', assignmentKey: catalogKey });
+      return {
+        status: 'ambiguous',
+        reason: 'registry_name_conflict_or_stale',
+        evidence,
+        conflictDetail: makeConflictDetail('registry_name_conflict_or_stale', { evidence, candidates })
+      };
     }
     if (!assignment) {
       return { status: 'unmatched', reason: 'internal_name_not_assigned', evidence };
@@ -636,7 +908,15 @@
     if (assignment.productId !== candidate.productId ||
         (assignment.modelId || null) !== (candidate.modelId || null) ||
         (!(assignment.modelId || candidate.modelId) && !variantMatches)) {
-      return { status: 'ambiguous', reason: 'registry_identity_changed', evidence };
+      return {
+        status: 'ambiguous',
+        reason: 'registry_identity_changed',
+        evidence,
+        conflictDetail: makeConflictDetail('registry_identity_changed', {
+          evidence,
+          candidates: [{ shortName: assignment.shortName, source: assignment.identityType || 'registry', assignmentKey: assignmentKey(assignment) }]
+        })
+      };
     }
 
     // Legacy workspaces stored catalog titles in the internal-name field.
@@ -678,6 +958,138 @@
     return clean;
   }
 
+  function removeManualSkuAlias(assignments, platform, targetAssignmentKey, aliasPair) {
+    const store = validateAssignments(assignments);
+    if (!PLATFORMS.has(platform) || !targetAssignmentKey || !aliasPair) return store;
+    const targetAliasKey = aliasKey(platform, aliasPair);
+    let changed = false;
+    const nextEntries = store.entries.map(entry => {
+      if (entry.platform !== platform || assignmentKey(entry) !== targetAssignmentKey) return entry;
+      if (!Array.isArray(entry.manualSkuAliases) || entry.manualSkuAliases.length === 0) return entry;
+      const remaining = entry.manualSkuAliases.filter(existing => aliasKey(platform, existing) !== targetAliasKey);
+      if (remaining.length === entry.manualSkuAliases.length) return entry;
+      changed = true;
+      if (remaining.length === 0) {
+        const cleaned = { ...entry };
+        delete cleaned.manualSkuAliases;
+        delete cleaned.manualSkuRegistryProductName;
+        return cleaned;
+      }
+      return { ...entry, manualSkuAliases: remaining };
+    });
+    return changed ? validateAssignments({ ...store, version: 2, entries: nextEntries }) : store;
+  }
+
+  function splitManualSkuAliasesToLocal(assignments, registryStore, platform, targetAssignmentKey, idFactoryOrOptions) {
+    const store = validateAssignments(assignments);
+    const options = (idFactoryOrOptions && typeof idFactoryOrOptions === 'object') ? idFactoryOrOptions : {};
+    const idFactory = typeof idFactoryOrOptions === 'function' ? idFactoryOrOptions : options.idFactory;
+    const index = options.index || null;
+    const identityApi = options.identityApi || null;
+    if (!PLATFORMS.has(platform) || !targetAssignmentKey) {
+      return { assignments: store, store: registryStore, createdCount: 0, reassignedCount: 0, skippedCount: 0 };
+    }
+    const target = store.entries.find(entry => entry.platform === platform && assignmentKey(entry) === targetAssignmentKey);
+    if (!target || !Array.isArray(target.manualSkuAliases) || target.manualSkuAliases.length <= 1) {
+      return { assignments: store, store: registryStore, createdCount: 0, reassignedCount: 0, skippedCount: 0 };
+    }
+    const [keepFirst, ...extras] = target.manualSkuAliases;
+    const keptAliases = [keepFirst];
+    const nextLocal = Array.isArray(registryStore?.localProducts) ? [...registryStore.localProducts] : [];
+    const seenKeys = new Set(nextLocal.map(row => JSON.stringify([
+      row.platform,
+      normalizeSku(row.sellerSku),
+      normalizeCatalogPart(row.productText),
+      normalizeCatalogPart(row.variantText)
+    ])));
+    let nextEntries = store.entries.map(entry => entry);
+    let createdCount = 0;
+    let reassignedCount = 0;
+    let skippedCount = 0;
+    const makeId = typeof idFactory === 'function'
+      ? idFactory
+      : (idx) => `local-split-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`;
+    extras.forEach((pair, idx) => {
+      const productText = String(pair.productText || '').trim();
+      const variantText = String(pair.variantText || '').trim();
+      const sellerSku = String(pair.sellerSku || '').trim();
+      if (!productText) return;
+
+      // B2: check whether this extra alias already matches a Marketplace catalog row or duplicate SKU.
+      if (index && identityApi && typeof identityApi.resolve === 'function') {
+        const pairItem = {
+          text: [productText, variantText].filter(Boolean).join(' '),
+          catalogPair: [productText, variantText],
+          ...(sellerSku ? { sellerSku } : {})
+        };
+        let evidence = identityApi.resolve(index, platform, pairItem);
+        if (evidence.status !== 'found' && evidence.status !== 'ambiguous' && typeof identityApi.resolveCatalog === 'function') {
+          const catalogEvidence = identityApi.resolveCatalog(index, platform, pairItem);
+          if (catalogEvidence && (catalogEvidence.status === 'found' || catalogEvidence.status === 'ambiguous')) {
+            evidence = catalogEvidence;
+          }
+        }
+        if (evidence.status === 'ambiguous' || evidence.status === 'no_identity') {
+          keptAliases.push(pair);
+          skippedCount += 1;
+          return;
+        }
+        if (evidence.status === 'found' && evidence.candidate) {
+          if (sameTarget(target, evidence.candidate, platform)) {
+            reassignedCount += 1;
+            return;
+          }
+          const canonical = canonicalEvidence(index, platform, evidence);
+          const rowKey = evidenceKey(platform, canonical);
+          const existing = nextEntries.find(e => assignmentKey(e) === rowKey);
+          if (existing) {
+            if (existing.shortName === target.shortName) {
+              reassignedCount += 1;
+            } else {
+              keptAliases.push(pair);
+              skippedCount += 1;
+            }
+          } else {
+            nextEntries.push(makeAssignment(platform, canonical, target.shortName));
+            reassignedCount += 1;
+          }
+          return;
+        }
+      }
+
+      const candidate = {
+        id: makeId(idx),
+        platform,
+        productText,
+        variantText,
+        sellerSku,
+        shortName: target.shortName
+      };
+      const key = JSON.stringify([
+        candidate.platform,
+        normalizeSku(candidate.sellerSku),
+        normalizeCatalogPart(candidate.productText),
+        normalizeCatalogPart(candidate.variantText)
+      ]);
+      if (seenKeys.has(key)) return;
+      seenKeys.add(key);
+      nextLocal.push(candidate);
+      createdCount += 1;
+    });
+    nextEntries = nextEntries.map(entry =>
+      entry.platform === platform && assignmentKey(entry) === targetAssignmentKey
+        ? { ...entry, manualSkuAliases: keptAliases }
+        : entry
+    );
+    return {
+      assignments: validateAssignments({ ...store, version: 2, entries: nextEntries }),
+      store: { ...registryStore, localProducts: nextLocal },
+      createdCount,
+      reassignedCount,
+      skippedCount
+    };
+  }
+
   return {
     SCHEMA,
     LOCAL_ASSIGNMENTS_KEY,
@@ -689,6 +1101,9 @@
     canonicalEvidence,
     saveConfirmedAssignment,
     upsertManualSkuAlias,
+    removeManualSkuAlias,
+    splitManualSkuAliasesToLocal,
+    formatConflictReason,
     match,
     normalizeSku,
     normalizeMatchKey,

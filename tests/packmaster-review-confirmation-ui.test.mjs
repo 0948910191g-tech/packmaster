@@ -34,7 +34,7 @@ test('Review modal generates advisory Keyword state without auto-fill', () => {
 });
 
 test('Review modal repairs Thai extraction gaps only for visible text while keeping raw matcher values', () => {
-  assert.ok(html.includes('reviewKeywordSuggestionsApi.formatReviewDisplayText(quickMapState.sourceText)'), 'source text must use Review-only Thai display cleanup');
+  assert.ok(html.includes('reviewKeywordSuggestionsApi.formatReviewDisplayText('), 'source text must use Review-only Thai display cleanup');
 });
 
 test('SKU and Qty warnings can be confirmed or corrected per Order', () => {

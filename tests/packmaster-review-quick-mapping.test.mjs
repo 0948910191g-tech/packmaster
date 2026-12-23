@@ -18,12 +18,12 @@ assert.match(html, /sourceText:\s*seed/, 'Quick Mapping must preserve the unreso
 assert.match(html, /keyword:\s*''/, 'Quick Mapping must not auto-select a suggested Keyword');
 assert.match(html, /handleApplyQuickOrderName/, 'Quick Mapping must have an order-only apply action');
 assert.match(html, /upsertManualSkuOverride\(/, 'order-only apply must persist a local order override');
-assert.match(html, /ใช้กับ Order นี้/, 'Quick Mapping must expose the safe default action');
-assert.match(html, /บันทึกชื่อจาก SKU ที่ตรงทะเบียน|ยืนยันและผูกคู่ SKU\/ข้อความใน Local/, 'persistent SKU assignment must be a separate explicit action');
+assert.match(html, /แก้เฉพาะใบนี้ใบเดียว|ใช้กับ Order นี้/, 'Quick Mapping must expose the single-order fallback action');
+assert.match(html, /บันทึกใช้ซ้ำ \(ตะกร้านี้เท่านั้น\)|บันทึกชื่อจาก SKU ที่ตรงทะเบียน|ยืนยันและผูกกับแถวทะเบียนที่เลือก/, 'persistent save actions must be explicit');
 assert.match(html, /pm-internal-name-options/, 'Quick Mapping must expose searchable existing internal-name choices');
 assert.match(html, /getUniqueInternalNames\(skuRules\)/, 'internal-name choices must come from the current SKU Library');
-assert.match(html, /ยังตั้งชื่อเฉพาะ Order นี้ได้/, 'no Keyword suggestion state must not block manual completion');
-assert.match(html, /เปิดทะเบียนสินค้า/, 'Quick Mapping must link to the registry');
+assert.match(html, /แก้เฉพาะใบนี้ใบเดียว/, 'single-order completion must remain available');
+assert.match(html, /เปิดหน้าชื่อสินค้า|เปิดทะเบียนสินค้า/, 'Quick Mapping must link to product names / registry');
 assert.match(html, /REVIEW_SKU.*UNMAPPED|UNMAPPED.*REVIEW_SKU/s, 'Quick Mapping action must stay limited to SKU/Unmapped exceptions');
 assert.equal(/setQuickMapState\(\{[^}]*open:\s*true[^}]*shortName:\s*['"][^'"]+['"][^}]*\}\)/s.test(html), false, 'Quick Mapping must not auto-generate an internal short name');
 
@@ -152,12 +152,13 @@ const aliasSku2 = { ...pdfItem, text: 'HOYA Baby Wipes Value Pack | 5 ห่อ 
 sourceFields.quickMapState.sourceText = aliasSku2.text;
 sourceFields.quickMapState.row.order.parsedItems = [aliasSku2];
 await vm.runInContext('handleSaveQuickMapping();', handlerContext);
-assert.equal(sourceFields.confirmations.length, 2);
+assert.equal(sourceFields.confirmations.length, 3);
 assert.match(sourceFields.confirmations[0], /ออเดอร์ในอนาคต/);
+assert.match(sourceFields.confirmations[2], /ล็อก 1:1/);
 const persistedAssignments = matcherApi.loadLocalAssignments(localStorage);
 assert.equal(persistedAssignments.version, 2);
-assert.equal(persistedAssignments.entries[0].manualSkuAliases.length, 2);
-assert.equal(matcherApi.match(registryIndex, 'TIKTOK', pdfItem, persistedAssignments, identityApi).rule.shortName, 'HOYA 5 Pack');
+assert.equal(persistedAssignments.entries[0].manualSkuAliases.length, 1);
+assert.notEqual(matcherApi.match(registryIndex, 'TIKTOK', pdfItem, persistedAssignments, identityApi).status, 'matched');
 assert.equal(matcherApi.match(registryIndex, 'TIKTOK', aliasSku2, persistedAssignments, identityApi).rule.shortName, 'HOYA 5 Pack');
 assert.equal(matcherApi.match(registryIndex, 'TIKTOK', { ...pdfItem, text: 'HOYA Baby Wipes Value Pack | 10 ห่อ 800 แผ่น | 5 ห่อ HOYA Baby Wipes Value Pack' }, persistedAssignments, identityApi).status, 'unmatched');
 assert.equal(sourceFields.toasts.filter(message => message.includes('บันทึกคู่ Seller SKU')).length, 2);

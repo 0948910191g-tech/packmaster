@@ -50,7 +50,7 @@ test('Cloud mode separates central Mapping, Batch, Registry and Archive from loc
   assert.match(app, /await cloud\.saveRegistry\(expectedPlatform, importedRegistry\)/);
   assert.match(app, /data-pm-cloud-blocker/);
   assert.match(app, /data-pm-cloud-logout/);
-  const pdfImport = app.slice(app.indexOf('if (allNewOrders.length > 0) {'), app.indexOf('const LiveMappedOrders'));
+  const pdfImport = app.slice(app.indexOf('if (allNewOrders.length > 0) {'), app.indexOf('const formatConflictReason'));
   assert.ok(pdfImport.includes('await batchApi.saveBatch(meta, committedOrders)'),
     'Cloud PDF import must save orders before reporting success');
   assert.ok(pdfImport.indexOf('await batchApi.saveBatch(meta, committedOrders)') <

@@ -112,9 +112,11 @@ test('Save PDF and print disable each other while either flow runs', () => {
   assert.match(print[1], /printBusy/, 'print must stay disabled while a print flow runs');
 });
 
-test('the review dock disables all three actions during print or PDF export', () => {
-  const dock = html.slice(html.indexOf('data-pm-review-action-dock'));
-  const actions = [...dock.matchAll(/<button [^\n]*?onClick=\{\(\)=>handle(?:ExportPDF|Print)\('[A-Z_]+'\)\} disabled=\{([^}]+)\}/g)];
+test('the review header disables all print and PDF export actions during print or PDF export', () => {
+  const headerStart = html.indexOf('className="pm-review-header-card"');
+  const headerEnd = html.indexOf('data-pm-exception-mode', headerStart);
+  const header = html.slice(headerStart, headerEnd);
+  const actions = [...header.matchAll(/<button [^\n]*?onClick=\{\(\)=>handle(?:ExportPDF|Print)\('[A-Z_]+'\)\} disabled=\{([^}]+)\}/g)];
   assert.equal(actions.length, 4);
   for (const [, disabled] of actions) {
     assert.match(disabled, /printBusy/);

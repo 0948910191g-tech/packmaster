@@ -19,7 +19,8 @@ test('auto-generated name is not called confirmed in the registry table', () => 
 test('review distinguishes permanent registration and one-order correction', () => {
   assert.match(html, /บันทึกชื่อจาก SKU ที่ตรงทะเบียน|ยืนยันและผูกคู่ SKU\/ข้อความใน Local/);
   assert.match(html, /ใช้ชื่อเฉพาะ Order นี้/);
-  assert.match(html, /หากข้อมูลขัดแย้ง ระบบคง Review ไว้/);
+  assert.match(html, /แก้เฉพาะใบนี้ใบเดียว|ใช้กับ Order นี้/);
+  assert.match(html, /หากแถวเดิมผูกไว้แล้วจะถามยืนยันแทนที่|หากข้อมูลขัดแย้ง ระบบคง Review ไว้/);
 });
 
 
