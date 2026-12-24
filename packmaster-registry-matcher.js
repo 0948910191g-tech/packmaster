@@ -108,6 +108,7 @@
         modelId,
         variantName,
         shortName: entry.shortName.trim(),
+        ...(entry.userConfirmed === true ? { userConfirmed: true } : {}),
         ...(manualSkuAliases.length ? { manualSkuAliases, manualSkuRegistryProductName: entry.manualSkuRegistryProductName.trim() } : {})
       };
       const key = assignmentKey(clean);
@@ -206,13 +207,16 @@
     if (!options.resolveConflict && (aliasTargets.length > 1 || (aliasTargets.length && (!existing || aliasTargets[0] !== existing)))) {
       throw new Error('This registry row has manual PDF aliases under a different assignment key; review aliases before changing its identity');
     }
-    const replacement = existing?.manualSkuAliases?.length
-      ? {
-          ...assignment,
-          manualSkuAliases: existing.manualSkuAliases,
-          manualSkuRegistryProductName: existing.manualSkuRegistryProductName
-        }
-      : assignment;
+    const replacement = {
+      ...assignment,
+      ...(options.userConfirmed === true || existing?.userConfirmed === true ? { userConfirmed: true } : {}),
+      ...(existing?.manualSkuAliases?.length
+        ? {
+            manualSkuAliases: existing.manualSkuAliases,
+            manualSkuRegistryProductName: existing.manualSkuRegistryProductName
+          }
+        : {})
+    };
     return validateAssignments({
       ...store,
       entries: [
@@ -266,12 +270,12 @@
       return entry;
     });
 
-    let next = upsertAssignment({ ...current, entries: syncedEntries }, platform, canonical, trimmed, { resolveConflict: true });
+    let next = upsertAssignment({ ...current, entries: syncedEntries }, platform, canonical, trimmed, { resolveConflict: true, userConfirmed: true });
     next = validateAssignments({
       ...next,
       entries: next.entries.map(entry => {
         if (entry.platform === platform && (sameTarget(entry, candidateTarget, platform) || assignmentKey(entry) === catalogKey)) {
-          return { ...entry, shortName: trimmed };
+          return { ...entry, shortName: trimmed, userConfirmed: true };
         }
         return entry;
       })
@@ -281,7 +285,7 @@
     if (normalizedExtraSku && (canonical.identityType === 'catalog_row' || normalizedExtraSku !== normalizeSku(canonical.sellerSku))) {
       const extraSkuRows = index?.[platform]?.sellerSkus?.get(normalizedExtraSku) || [];
       if (extraSkuRows.length === 1 && sameTarget(extraSkuRows[0], canonical.candidate, platform)) {
-        next = upsertAssignment(next, platform, { ...canonical, identityType: 'seller_sku', sellerSku: extraSku }, trimmed, { resolveConflict: true });
+        next = upsertAssignment(next, platform, { ...canonical, identityType: 'seller_sku', sellerSku: extraSku }, trimmed, { resolveConflict: true, userConfirmed: true });
       }
     }
     return next;
@@ -958,7 +962,7 @@
     const variant = String(candidate.variantName || '').trim();
     const compact = value => value.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
     const seller = String(candidate.sellerSku || assignment.sellerSku || '').trim();
-    if (platform === 'SHOPEE' && !assignment.manualSkuAliases?.length &&
+    if (platform === 'SHOPEE' && !assignment.manualSkuAliases?.length && !assignment.userConfirmed &&
         [title, seller, variant, title && variant && title + ' • ' + variant,
           seller && variant && seller + ' • ' + variant].some(value =>
           value && compact(value.slice(0, 150)) === compact(assignment.shortName))) {

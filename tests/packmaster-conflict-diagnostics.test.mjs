@@ -453,3 +453,22 @@ test('per-attribute variant-first rule handles TikTok Default/partial variants a
   }, afterRemove, identityApi);
   assert.equal(afterRes.status, 'unmatched');
 });
+
+test('saveConfirmedAssignment on Shopee matches immediately even when shortName equals variantName or sellerSku (e.g. 5แถม5)', () => {
+  const spIdx = makeShopeeIndex([{
+    productId: '50301286439',
+    productName: '(5แถม5) HOYA baby ทิชชู่เปียกสูตรมีกลิ่นและไม่มีกลิ่น 80แผ่น/ห่อ สูตรอ่อนโยนผ้านุ่มชุ่มชื้นไม่บาดผิว',
+    variants: [{ modelId: '262149777207', variantName: '5แถม5', sellerSku: '5แถม5' }]
+  }]);
+  const item = {
+    text: '(5 แถม 5) HOYA baby ทิชชู่เปียกสูตรมีกลิ่นและไม่มีกลิ่น 80 แผ่น / ห่อ สูตรอ่อนโยนผ้านุ่มชุ่มชื้นไม่บาดผิว 5 แถม 5',
+    catalogPair: ['(5 แถม 5) HOYA baby ทิชชู่เปียกสูตรมีกลิ่นและไม่มีกลิ่น 80 แผ่น / ห่อ สูตรอ่อนโยนผ้านุ่มชุ่มชื้นไม่บาดผิว', '5 แถม 5']
+  };
+  const ev = identityApi.resolve(spIdx, 'SHOPEE', item);
+  assert.equal(ev.status, 'found');
+  const saved = matcherApi.saveConfirmedAssignment(matcherApi.newAssignments(), spIdx, 'SHOPEE', ev, '5แถม5');
+  const reloaded = matcherApi.validateAssignments(JSON.parse(JSON.stringify(saved)));
+  const res = matcherApi.match(spIdx, 'SHOPEE', item, reloaded, identityApi);
+  assert.equal(res.status, 'matched');
+  assert.equal(res.rule.shortName, '5แถม5');
+});
