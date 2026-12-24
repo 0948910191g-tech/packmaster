@@ -21,7 +21,7 @@ test('exact local aliases must also agree with printed pack, volume and scent', 
     ['HOYA', '12 ห่อ', 'เด้งม่วง6'],
     ['Wash Gloves', '1 ห่อ White Musk', 'ถุงมือ English 1ห่อ']
   ]) {
-    const item = { text: title+' '+variant, catalogPair:[title,variant] };
+    const item = { text: variant ? title+' '+variant : title, catalogPair:[title,variant] };
     assert.equal(run(item, [[title,variant,name]]).reason, 'label_name_conflict');
   }
 });
@@ -38,9 +38,14 @@ for(const [variant,name] of [['สีชมพู 10 ห่อ','เด้งม
 test('stale legacy text cannot substitute another product',()=>{
  assert.notEqual(run({...row('1 ห่อ'),legacyRowText:old[0]},[old]).status,'matched');
 });
-test('conflicting volumes require review',()=>{
+test('variant overrides title volume on Shopee and TikTok, while self-contradictory or mismatched variants still require review',()=>{
  const item={text:'Alcohol 1 ลิตร 5L', catalogPair:['Alcohol 1 ลิตร','5L']};
- assert.equal(run(item,[['Alcohol 1 ลิตร','5L','5L']]).status,'ambiguous');
+ assert.equal(run(item,[['Alcohol 1 ลิตร','5L','5L']]).status,'matched');
+ assert.equal(run(item,[['Alcohol 1 ลิตร','5L','1L']]).reason,'label_name_conflict');
+ const selfConflict={text:'Alcohol 1 ลิตร หรือ 5L', catalogPair:['Alcohol','1 ลิตร หรือ 5L']};
+ assert.equal(run(selfConflict,[['Alcohol','1 ลิตร หรือ 5L','5L']]).status,'ambiguous');
+ const noVariant={text:'Alcohol 1 ลิตร', catalogPair:['Alcohol 1 ลิตร','']};
+ assert.equal(run(noVariant,[['Alcohol 1 ลิตร','','5L']]).reason,'label_name_conflict');
 });
 
 function compareNames(first, second, title='แพ็ค 6 ห่อ HAKU Extra Cooling', variant='กลิ่นลาเวนเดอร์') {

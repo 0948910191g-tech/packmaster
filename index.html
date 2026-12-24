@@ -26,7 +26,7 @@
   <script src="./packmaster-sku-matcher.js?v=5429891"></script>
   <script src="./packmaster-pdf-parser.js"></script>
   <script src="./packmaster-registry-identity.js"></script>
-  <script src="./packmaster-registry-matcher.js?v=5429891"></script>
+  <script src="./packmaster-registry-matcher.js?v=20261224b"></script>
   <script src="./packmaster-cross-tab.js"></script>
   <script src="./packmaster-local-registry-bootstrap.js?v=5429891"></script>
   <script src="./packmaster-cloud-client.js"></script>
@@ -146,23 +146,48 @@
     };
 
     const pdfStoreApi = window.PackMasterPdfStore || null;
-    const sharedPageImageCache = pdfStoreApi ? pdfStoreApi.createPageImageCache({ maxEntries: 30, maxOpenDocs: 3 }) : null;
+    const sharedPageImageCache = pdfStoreApi ? pdfStoreApi.createPageImageCache({ maxEntries: 60, maxOpenDocs: 4 }) : null;
 
-    const LabelCard = ({ order, isExport = false, thermalMode = true }) => {
+    const LabelCard = React.memo(({ order, isExport = false, thermalMode = true }) => {
+      const cardRef = useRef(null);
+      const [isNearViewport, setIsNearViewport] = useState(Boolean(isExport || (order && order.pdfImage)));
       const [resolvedBaseImg, setResolvedBaseImg] = useState((order && order.pdfImage) || '');
       const [displayImg, setDisplayImg] = useState((order && order.pdfImage) || '');
       const shouldBakeThermal = Boolean(thermalMode && isExport);
 
       useEffect(() => {
+        if (isExport || (order && order.pdfImage)) {
+          setIsNearViewport(true);
+          return;
+        }
+        if (isNearViewport) return;
+        const el = cardRef.current;
+        if (!el) return;
+        if (typeof IntersectionObserver !== 'function') {
+          setIsNearViewport(true);
+          return;
+        }
+        const observer = new IntersectionObserver((entries) => {
+          if (entries.some(entry => entry.isIntersecting)) {
+            setIsNearViewport(true);
+            observer.disconnect();
+          }
+        }, { rootMargin: '400px 0px' });
+        observer.observe(el);
+        return () => observer.disconnect();
+      }, [isExport, isNearViewport, order && order.id, order && order.pdfImage]);
+
+      useEffect(() => {
         if (!order) { setResolvedBaseImg(''); return; }
         if (order.pdfImage) { setResolvedBaseImg(order.pdfImage); return; }
+        if (!isNearViewport) return;
         if (!order.pdfBlobKey || !order.sourcePage || !sharedPageImageCache) { setResolvedBaseImg(''); return; }
         let cancelled = false;
         sharedPageImageCache.renderOrderPage(order)
           .then((url) => { if (!cancelled) setResolvedBaseImg(url || ''); })
           .catch((err) => { console.warn('On-demand label render failed', err); });
         return () => { cancelled = true; };
-      }, [order && order.id, order && order.pdfImage, order && order.pdfBlobKey, order && order.sourcePage]);
+      }, [isNearViewport, order && order.id, order && order.pdfImage, order && order.pdfBlobKey, order && order.sourcePage]);
 
       useEffect(() => {
         if (!order || !resolvedBaseImg) return;
@@ -212,11 +237,11 @@
       }
 
       return (
-        <div className={`shrink-0 box-border ${isExport ? '' : 'border-2 border-blue-50 shadow-xl shadow-blue-900/5 rounded-2xl'}`} style={{ width: '100mm', height: '150mm', backgroundColor: '#ffffff', position: 'relative', overflow: 'hidden', pageBreakAfter: 'always', margin: 0, display: 'block', isolation: 'isolate' }}>
-          <img src={displayImg} alt="Label Base" loading={isExport ? 'eager' : 'lazy'} decoding={isExport ? 'sync' : 'async'} style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', objectFit: 'fill', zIndex: 0, filter: thermalMode && !isExport ? 'grayscale(100%) brightness(80%) contrast(200%)' : 'none' }} />
+        <div ref={cardRef} className={`shrink-0 box-border ${isExport ? '' : 'border-2 border-blue-50 shadow-xl shadow-blue-900/5 rounded-2xl'}`} style={{ width: '100mm', height: '150mm', backgroundColor: '#ffffff', position: 'relative', overflow: 'hidden', pageBreakAfter: 'always', margin: 0, display: 'block', isolation: 'isolate', contentVisibility: isExport ? 'visible' : 'auto' }}>
+          {displayImg && <img src={displayImg} alt="Label Base" loading={isExport ? 'eager' : 'lazy'} decoding={isExport ? 'sync' : 'async'} style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', objectFit: 'fill', zIndex: 0, filter: thermalMode && !isExport ? 'grayscale(100%) brightness(80%) contrast(200%)' : 'none' }} />}
 
           {order.displayItems && order.displayItems.length > 0 && (
-            <div className="label-overlay" style={{ position: 'absolute', zIndex: 10, boxSizing: 'border-box', bottom: '24px', left: '16px', right: '16px', height: '18%', border: '4px dashed #172554', borderRadius: '14px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '8px', gap: '4px', backgroundColor: 'rgba(255,255,255,0.90)', backdropFilter: 'blur(2px)', overflow: 'hidden' }}>
+            <div className="label-overlay" style={{ position: 'absolute', zIndex: 10, boxSizing: 'border-box', bottom: '24px', left: '16px', right: '16px', height: '18%', border: '4px dashed #172554', borderRadius: '14px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '8px', gap: '4px', backgroundColor: 'rgba(255,255,255,0.94)', overflow: 'hidden' }}>
               {order.displayItems.map((text, idx) => (
                 <p key={idx} className="label-overlay-text" style={{ fontFamily: '"Noto Sans Thai", sans-serif', fontWeight: 800, color: '#172554', lineHeight: lineHeight, margin: 0, textAlign: 'center', wordBreak: 'break-word', width: '100%', letterSpacing: '-0.02em', fontSize: fontSize, textShadow: '3px 3px 0 #fff, -3px -3px 0 #fff, 3px -3px 0 #fff, -3px 3px 0 #fff, 0 3px 0 #fff, 0 -3px 0 #fff, 3px 0 0 #fff, -3px 0 0 #fff, 2px 4px 8px rgba(23, 37, 84, 0.15)' }}>
                   {text}
@@ -226,9 +251,9 @@
           )}
         </div>
       );
-    };
+    });
 
-    const OrderPreviewImage = ({ order, alt = 'ใบออเดอร์ต้นฉบับ', className = '' }) => {
+    const OrderPreviewImage = React.memo(({ order, alt = 'ใบออเดอร์ต้นฉบับ', className = '' }) => {
       const [src, setSrc] = useState((order && order.pdfImage) || '');
       useEffect(() => {
         if (!order) { setSrc(''); return; }
@@ -242,7 +267,7 @@
       }, [order && order.id, order && order.pdfImage, order && order.pdfBlobKey, order && order.sourcePage]);
       if (!src) return <div className="min-h-[200px] flex items-center justify-center p-6 text-center text-xs font-bold text-slate-400">กำลังโหลดภาพใบออเดอร์...</div>;
       return <img src={src} alt={alt} className={className} />;
-    };
+    });
 
     const skuMatcherApi = window.PackMasterSkuMatcher;
     const pdfParserApi = window.PackMasterPdfParser;
@@ -734,6 +759,10 @@
       const manualCloseRef = useRef(null);
       const quickMapDialogRef = useRef(null);
       const quickMapOpenerRef = useRef(null);
+      const [reviewChooserExpanded, setReviewChooserExpanded] = useState(null);
+      useEffect(() => {
+        setReviewChooserExpanded(null);
+      }, [quickMapState.open, quickMapState.row?.order?.id, quickMapState.itemIndex]);
       useEffect(() => {
         if (!quickMapState.open) return;
         const dialog = quickMapDialogRef.current;
@@ -1939,6 +1968,13 @@
       const exceptionRows = useMemo(() =>
         exceptionApi ? exceptionApi.buildExceptionRows(MappedOrders) : [],
       [MappedOrders]);
+      const exceptionRowByOrderId = useMemo(() => {
+        const map = new Map();
+        for (const row of exceptionRows) {
+          if (row?.order?.id) map.set(row.order.id, row);
+        }
+        return map;
+      }, [exceptionRows]);
       const PrintScopedOrders = useMemo(() => {
         if (Array.isArray(printHydratedOrders)) return printHydratedOrders;
         const base = printScopeApi
@@ -2835,17 +2871,83 @@
               before: payload.shortName || null,
               after: null
             });
+          } else if (kind === 'assignment' && payload?.assignmentKey && registryMatcherApi?.removeAssignment) {
+            nextAssignments = registryMatcherApi.saveLocalAssignments(window.localStorage, registryMatcherApi.removeAssignment(latest.assignments, order?.platform || payload.platform, payload.assignmentKey));
+            setRegistryAssignments(nextAssignments);
+            recordNameHistory({
+              action: 'unbind_alias',
+              platform: order?.platform || payload.platform || null,
+              summary: `ลบชื่อที่ผูกไว้กับแถวทะเบียน: ${label}`,
+              before: payload.shortName || null,
+              after: null
+            });
           } else {
             return;
           }
           showToast('ปลด/ลบการผูกเรียบร้อยแล้ว', 'success');
-          if (order && registryIdentityApi?.buildIndex) {
-            const latestIndex = registryIdentityApi.buildIndex(nextRegistry || marketplaceRegistryApi.createEmptyStore(), marketplaceRegistryApi);
-            advanceReviewItem(order, quickMapState.itemIndex, nextItem => registryMatcherApi.match(latestIndex, order.platform, nextItem, nextAssignments, registryIdentityApi));
+          if (order) {
+            setQuickMapState(prev => ({
+              ...prev,
+              selectedRegistryRowKey: '',
+              registrySearch: '',
+              shortName: prev.chooserFilledShortName ? '' : prev.shortName,
+              chooserFilledShortName: false,
+              suggestions: []
+            }));
           }
         } catch (error) {
           showToast('ปลด/ลบการผูกไม่สำเร็จ: ' + error.message, 'error');
         }
+      };
+
+      const getActiveReviewBindings = (activeOrder, activeItem, activeMatch) => {
+        if (!activeOrder || !activeItem || !activeMatch || cloudMode) return [];
+        const bindings = [];
+        const seen = new Set();
+        const pushBinding = (b) => {
+          const k = `${b.kind}:${b.localProductId || b.assignmentKey}:${b.aliasPair?.productText || ''}:${b.aliasPair?.variantText || ''}`;
+          if (seen.has(k)) return;
+          seen.add(k);
+          bindings.push(b);
+        };
+        const findDirectAssignment = (aKey) => (registryAssignments?.entries || []).find(
+          entry => entry.platform === activeOrder.platform && registryMatcherApi?.assignmentKey?.(entry) === aKey
+        );
+        const pushDirectAssignment = (aKey, fallbackShortName) => {
+          const entry = findDirectAssignment(aKey);
+          if (!entry) return;
+          const desc = entry.sellerSku
+            ? `SKU ${entry.sellerSku}${entry.variantName ? ` (${formatThaiDisplay(entry.variantName)})` : ''}`
+            : formatThaiDisplay(entry.variantName || entry.manualSkuRegistryProductName || entry.productId || 'แถวทะเบียน');
+          pushBinding({
+            kind: 'assignment',
+            platform: activeOrder.platform,
+            assignmentKey: aKey,
+            shortName: entry.shortName || fallbackShortName || '',
+            label: `ผูกตรงกับทะเบียนสินค้า: ${desc} → ${entry.shortName || fallbackShortName || ''}`
+          });
+        };
+        if (activeMatch.identityType === 'local_product' && activeMatch.assignment?.localProductId) {
+          const lp = (marketplaceRegistry?.localProducts || []).find(p => p.id === activeMatch.assignment.localProductId);
+          if (lp) pushBinding({ kind: 'local', localProductId: lp.id, shortName: lp.shortName, label: `บันทึกใช้ซ้ำ (ตะกร้านี้): ${formatThaiDisplay(lp.productText)}${lp.variantText ? ` / ${formatThaiDisplay(lp.variantText)}` : ''} → ${lp.shortName}` });
+        }
+        if (['manual_catalog_alias', 'manual_seller_sku_alias'].includes(activeMatch.identityType) && activeMatch.assignment && activeMatch.matchedAliasPair) {
+          const aKey = registryMatcherApi.assignmentKey(activeMatch.assignment);
+          pushBinding({ kind: 'alias', platform: activeOrder.platform, assignmentKey: aKey, aliasPair: activeMatch.matchedAliasPair, shortName: activeMatch.assignment.shortName, label: `ผูกไว้กับทะเบียนเดิม: ${formatThaiDisplay(activeMatch.matchedAliasPair.productText)}${activeMatch.matchedAliasPair.variantText ? ` / ${formatThaiDisplay(activeMatch.matchedAliasPair.variantText)}` : ''} → ${activeMatch.assignment.shortName}` });
+        } else if (['seller_sku', 'catalog_row'].includes(activeMatch.identityType) && activeMatch.assignment && registryMatcherApi?.assignmentKey) {
+          pushDirectAssignment(registryMatcherApi.assignmentKey(activeMatch.assignment), activeMatch.assignment.shortName);
+        }
+        for (const c of (activeMatch.conflictDetail?.candidates || [])) {
+          if (c.localProductId) {
+            const lp = (marketplaceRegistry?.localProducts || []).find(p => p.id === c.localProductId);
+            if (lp) pushBinding({ kind: 'local', localProductId: lp.id, shortName: lp.shortName, label: `บันทึกใช้ซ้ำ (ตะกร้านี้): ${formatThaiDisplay(lp.productText)}${lp.variantText ? ` / ${formatThaiDisplay(lp.variantText)}` : ''} → ${lp.shortName}` });
+          } else if (c.assignmentKey && c.aliasPair) {
+            pushBinding({ kind: 'alias', platform: activeOrder.platform, assignmentKey: c.assignmentKey, aliasPair: c.aliasPair, shortName: c.shortName, label: `ผูกไว้กับทะเบียนเดิม: ${formatThaiDisplay(c.aliasPair.productText)}${c.aliasPair.variantText ? ` / ${formatThaiDisplay(c.aliasPair.variantText)}` : ''} → ${c.shortName}` });
+          } else if (c.assignmentKey) {
+            pushDirectAssignment(c.assignmentKey, c.shortName);
+          }
+        }
+        return bindings;
       };
 
       const handleUpdateLocalProduct = (product, nextShortName) => {
@@ -3082,21 +3184,34 @@
         row?.variantName || null
       ]);
       const quickMapRegistryPlatform = quickMapState.row?.order?.platform || '';
-      const quickMapRegistryRows = marketplaceRegistryApi && quickMapRegistryPlatform
-        ? marketplaceRegistryApi.getNameableRows(marketplaceRegistry?.platforms?.[quickMapRegistryPlatform], quickMapRegistryPlatform)
-        : [];
-      const quickMapSuggestionTokens = String(quickMapState.sourceText || '').toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(token => token.length >= 3);
-      const quickMapSuggestions = quickMapRegistryRows.map(row => {
-        const text = [row.productName, row.title, row.variantName, row.sellerSku].join(' ').toLocaleLowerCase();
-        const terms = [...new Set(quickMapSuggestionTokens.filter(token => text.includes(token)))];
+      const runQuickMapMemo = typeof useMemo === 'function' ? useMemo : (fn => fn());
+      const quickMapRegistryRows = runQuickMapMemo(() => (
+        marketplaceRegistryApi && quickMapRegistryPlatform
+          ? marketplaceRegistryApi.getNameableRows(marketplaceRegistry?.platforms?.[quickMapRegistryPlatform], quickMapRegistryPlatform)
+          : []
+      ), [marketplaceRegistryApi, marketplaceRegistry, quickMapRegistryPlatform]);
+      const quickMapSuggestions = runQuickMapMemo(() => {
+        const tokens = String(quickMapState.sourceText || '').toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(token => token.length >= 3);
+        if (!tokens.length || !quickMapRegistryRows.length) return [];
         const packCounts = value => [...String(value || '').toLocaleLowerCase().matchAll(/(\d+)\s*(?:ห่อ|แพ็ค|packs?)/gu)].map(match => match[1]);
         const sourceCounts = packCounts(quickMapState.sourceText);
-        const candidateCounts = packCounts(text);
-        const packConflict = Boolean(sourceCounts.length && candidateCounts.length && !sourceCounts.some(count => candidateCounts.includes(count)));
-        return { row, terms, packConflict };
-      }).filter(result => result.terms.length).sort((a, b) => b.terms.length - a.terms.length).slice(0, 3);
-      const quickMapSelectedRegistryRow = quickMapRegistryRows.find(row =>
-        getQuickMapRegistryRowKey(quickMapRegistryPlatform, row) === quickMapState.selectedRegistryRowKey) || null;
+        return quickMapRegistryRows.map(row => {
+          const text = [row.productName, row.title, row.variantName, row.sellerSku].join(' ').toLocaleLowerCase();
+          const terms = [...new Set(tokens.filter(token => text.includes(token)))];
+          if (!terms.length) return null;
+          const candidateCounts = packCounts(text);
+          const packConflict = Boolean(sourceCounts.length && candidateCounts.length && !sourceCounts.some(count => candidateCounts.includes(count)));
+          return { row, terms, packConflict };
+        }).filter(Boolean).sort((a, b) => b.terms.length - a.terms.length).slice(0, 3);
+      }, [quickMapRegistryRows, quickMapState.sourceText]);
+      const quickMapSelectedRegistryRow = runQuickMapMemo(() => (
+        quickMapState.selectedRegistryRowKey
+          ? quickMapRegistryRows.find(row => getQuickMapRegistryRowKey(quickMapRegistryPlatform, row) === quickMapState.selectedRegistryRowKey) || null
+          : null
+      ), [quickMapRegistryRows, quickMapRegistryPlatform, quickMapState.selectedRegistryRowKey]);
+      const quickMapInternalNameChoices = runQuickMapMemo(() => (
+        [...new Set([...(registryAssignments?.entries || []).map(entry => entry.shortName), ...(marketplaceRegistry?.localProducts || []).map(product => product.shortName)].filter(Boolean))]
+      ), [registryAssignments, marketplaceRegistry]);
       const quickMapItem = Number.isInteger(quickMapState.itemIndex)
         ? (quickMapState.row?.order?.parsedItems || [])[quickMapState.itemIndex]
         : (quickMapState.row?.order?.parsedItems || []).find(entry =>
@@ -5294,31 +5409,7 @@
                         const activeItem = activeOrder?.parsedItems?.[quickMapState.itemIndex];
                         if (!activeOrder || !activeItem || cloudMode) return null;
                         const activeMatch = getMatchResult(activeItem, activeOrder.platform);
-                        const bindings = [];
-                        const seen = new Set();
-                        const pushBinding = (b) => {
-                          const k = `${b.kind}:${b.localProductId || b.assignmentKey}:${b.aliasPair?.productText || ''}:${b.aliasPair?.variantText || ''}`;
-                          if (seen.has(k)) return;
-                          seen.add(k);
-                          bindings.push(b);
-                        };
-                        if (activeMatch.identityType === 'local_product' && activeMatch.assignment?.localProductId) {
-                          const lp = (marketplaceRegistry?.localProducts || []).find(p => p.id === activeMatch.assignment.localProductId);
-                          if (lp) pushBinding({ kind: 'local', localProductId: lp.id, shortName: lp.shortName, label: `บันทึกใช้ซ้ำ (ตะกร้านี้): ${formatThaiDisplay(lp.productText)}${lp.variantText ? ` / ${formatThaiDisplay(lp.variantText)}` : ''} → ${lp.shortName}` });
-                        }
-                        if (['manual_catalog_alias', 'manual_seller_sku_alias'].includes(activeMatch.identityType) && activeMatch.assignment && activeMatch.matchedAliasPair) {
-                          const aKey = registryMatcherApi.assignmentKey(activeMatch.assignment);
-                          pushBinding({ kind: 'alias', platform: activeOrder.platform, assignmentKey: aKey, aliasPair: activeMatch.matchedAliasPair, shortName: activeMatch.assignment.shortName, label: `ผูกไว้กับทะเบียนเดิม: ${formatThaiDisplay(activeMatch.matchedAliasPair.productText)}${activeMatch.matchedAliasPair.variantText ? ` / ${formatThaiDisplay(activeMatch.matchedAliasPair.variantText)}` : ''} → ${activeMatch.assignment.shortName}` });
-                        }
-                        for (const c of (activeMatch.conflictDetail?.candidates || [])) {
-                          if (c.localProductId) {
-                            const lp = (marketplaceRegistry?.localProducts || []).find(p => p.id === c.localProductId);
-                            if (lp) pushBinding({ kind: 'local', localProductId: lp.id, shortName: lp.shortName, label: `บันทึกใช้ซ้ำ (ตะกร้านี้): ${formatThaiDisplay(lp.productText)}${lp.variantText ? ` / ${formatThaiDisplay(lp.variantText)}` : ''} → ${lp.shortName}` });
-                          }
-                          if (c.assignmentKey && c.aliasPair) {
-                            pushBinding({ kind: 'alias', platform: activeOrder.platform, assignmentKey: c.assignmentKey, aliasPair: c.aliasPair, shortName: c.shortName, label: `ผูกไว้กับทะเบียนเดิม: ${formatThaiDisplay(c.aliasPair.productText)}${c.aliasPair.variantText ? ` / ${formatThaiDisplay(c.aliasPair.variantText)}` : ''} → ${c.shortName}` });
-                          }
-                        }
+                        const bindings = getActiveReviewBindings(activeOrder, activeItem, activeMatch);
                         if (bindings.length === 0) return null;
                         return (
                           <div data-pm-review-active-bindings className="rounded-2xl border border-[#ddd8f5] bg-[#faf9fe] p-3">
@@ -5366,25 +5457,67 @@
                         const hasBrandNewSku = Boolean(activeSku && activeEvidence?.status === 'not_found');
                         const blockedByExistingMatch = Boolean(activeMatch && (activeMatch.status === 'matched' || (activeMatch.status === 'ambiguous' && !hasBrandNewSku)));
                         const blockedByRegistry = Boolean(activeEvidence && activeEvidence.status !== 'not_found');
-                        const localSaveDisabledReason = blockedByExistingMatch
-                          ? 'มีชื่อผูกไว้แล้ว — เลือกชื่อด้านบนหรือปลดการผูกก่อน'
-                          : blockedByRegistry
-                          ? 'ตรงกับแถวในทะเบียนเดิมแล้ว — ใช้ “ผูกกับแถวทะเบียนเดิม” ด้านล่าง'
-                          : quickMapState.selectedRegistryRowKey
-                          ? 'ล้างแถวทะเบียนที่เลือกไว้ด้านล่างก่อนบันทึกแยก 1:1'
+                        const hasConflictChoices = Boolean(activeMatch?.status === 'ambiguous' && new Set((activeMatch.conflictDetail?.candidates || []).map(c => c?.shortName).filter(Boolean)).size >= 2);
+                        const hasUnbindableBinding = getActiveReviewBindings(activeOrder, activeItem, activeMatch).length > 0;
+                        const isAmbiguousRegistryEvidence = Boolean(activeEvidence?.status === 'ambiguous' && !hasUnbindableBinding && !hasConflictChoices);
+                        const matchedRegistryRow = activeEvidence?.status === 'found' ? activeEvidence.candidate : null;
+                        const useRegistryDirectPrimary = Boolean(!cloudMode && !blockedByExistingMatch && matchedRegistryRow && !quickMapState.selectedRegistryRowKey);
+                        const useSelectedRegistryPrimary = Boolean(!cloudMode && quickMapState.selectedRegistryRowKey && (!blockedByExistingMatch || isAmbiguousRegistryEvidence));
+                        const localSaveDisabledReason = useSelectedRegistryPrimary
+                          ? ''
+                          : isAmbiguousRegistryEvidence
+                          ? 'พบหลายแถวในทะเบียนที่ตรงกัน — เลือกแถวด้านล่างแล้วกดยืนยัน'
+                          : blockedByExistingMatch
+                          ? (activeMatch?.reason === 'label_name_conflict' && hasUnbindableBinding
+                              ? 'มีชื่อผูกไว้แล้ว แต่ข้อความบนป้ายขัดกันเอง — กด “ปลด/ลบการผูก” ด้านบนเพื่อตั้งใหม่ หรือกด “แก้เฉพาะใบนี้ใบเดียว”'
+                              : activeMatch?.reason === 'label_name_conflict'
+                              ? 'ข้อความบนป้ายขัดกันเอง — กด “แก้เฉพาะใบนี้ใบเดียว” หรือแก้ชื่อในทะเบียนสินค้า'
+                              : (hasConflictChoices || hasUnbindableBinding)
+                              ? 'มีชื่อผูกไว้แล้ว — เลือกชื่อด้านบนหรือปลดการผูกก่อน'
+                              : 'มีชื่อผูกไว้แล้วหรือข้อมูลขัดแย้ง — ใช้ “แก้เฉพาะใบนี้ใบเดียว” หรือแก้ที่ทะเบียนสินค้า')
+                          : blockedByRegistry && !useRegistryDirectPrimary
+                          ? 'ตรงกับแถวในทะเบียนเดิมแล้ว — เลือกแถวด้านล่างเพื่อยืนยันการผูก'
                           : '';
-                        const canSaveLocal = !cloudMode && Boolean(quickMapState.shortName.trim()) && !localSaveDisabledReason && !registryAssignmentsError && registryAssignmentsLoaded && !marketplaceRegistryBusy && !workspaceBusy;
-                        const internalNameChoices = [...new Set([...(registryAssignments?.entries || []).map(entry => entry.shortName), ...(marketplaceRegistry?.localProducts || []).map(product => product.shortName)].filter(Boolean))];
+                        const canSaveLocal = !cloudMode && Boolean(quickMapState.shortName.trim()) && !localSaveDisabledReason && !blockedByRegistry && !quickMapState.selectedRegistryRowKey && !registryAssignmentsError && registryAssignmentsLoaded && !marketplaceRegistryBusy && !workspaceBusy;
+                        const canSaveRegistryPrimary = (useRegistryDirectPrimary || useSelectedRegistryPrimary) && Boolean(quickMapState.shortName.trim()) && canPersistQuickMap && !registryAssignmentsBusy && !registryAssignmentsError && registryAssignmentsLoaded && !marketplaceRegistryBusy && !workspaceBusy;
                         return (
                           <div className="pt-2 border-t border-[#eeeaf9]">
+                            {useRegistryDirectPrimary && matchedRegistryRow && (
+                              <div data-pm-matched-registry-hint className="mb-2.5 rounded-xl border border-[#d6cff7] bg-[#f5f2ff] px-3 py-2 text-[11.5px] leading-5 text-[#25234a]">
+                                <span className="font-black text-[#4535b8]">ตรงกับทะเบียนเดิม:</span>{' '}
+                                <span className="font-semibold">
+                                  {formatThaiDisplay(matchedRegistryRow.productName || matchedRegistryRow.title || 'สินค้าไม่ระบุชื่อ')}
+                                  {matchedRegistryRow.variantName ? ` · ${formatThaiDisplay(matchedRegistryRow.variantName)}` : ''}
+                                  {matchedRegistryRow.sellerSku ? ` · SKU ${matchedRegistryRow.sellerSku}` : ''}
+                                </span>
+                              </div>
+                            )}
+                            {useSelectedRegistryPrimary && quickMapSelectedRegistryRow && (
+                              <div className="mb-2.5 rounded-xl border border-[#d6cff7] bg-[#f5f2ff] px-3 py-2 text-[11.5px] leading-5 text-[#25234a]">
+                                <span className="font-black text-[#4535b8]">แถวทะเบียนที่เลือก:</span>{' '}
+                                <span className="font-semibold">
+                                  {formatThaiDisplay(quickMapSelectedRegistryRow.productName || quickMapSelectedRegistryRow.title || 'สินค้าไม่ระบุชื่อ')}
+                                  {quickMapSelectedRegistryRow.variantName ? ` · ${formatThaiDisplay(quickMapSelectedRegistryRow.variantName)}` : ''}
+                                </span>
+                              </div>
+                            )}
                             <label htmlFor="pm-quick-map-internal-name" className="pm-label">ชื่อแพ็ก / ผลลัพธ์ที่จะพิมพ์บนใบปะหน้า</label>
-                            <PMComboInput id="pm-quick-map-internal-name" autoFocus options={internalNameChoices} value={quickMapState.shortName} onChange={(val)=>setQuickMapState(prev=>({ ...prev, shortName:val, chooserFilledShortName:false }))} placeholder="เช่น Hoya 5 ห่อ" className="pm-input text-base font-black" />
+                            <PMComboInput id="pm-quick-map-internal-name" autoFocus options={quickMapInternalNameChoices} value={quickMapState.shortName} onChange={(val)=>setQuickMapState(prev=>({ ...prev, shortName:val, chooserFilledShortName:false }))} placeholder="เช่น Hoya 5 ห่อ" className="pm-input text-base font-black" />
                             <div className="mt-2.5 grid sm:grid-cols-2 gap-2">
-                              {!cloudMode && <button type="button" data-pm-save-local-primary className="pm-primary-btn w-full justify-center" onClick={handleCreateLocalProduct} disabled={!canSaveLocal}>บันทึกใช้ซ้ำ (ตะกร้านี้เท่านั้น)</button>}
+                              {!cloudMode && (useRegistryDirectPrimary || useSelectedRegistryPrimary ? (
+                                <button type="button" data-pm-save-local-primary className="pm-primary-btn w-full justify-center" onClick={handleSaveQuickMapping} disabled={!canSaveRegistryPrimary}>
+                                  {useSelectedRegistryPrimary ? 'ยืนยันผูกกับแถวที่เลือก' : 'บันทึกชื่อเข้าแถวทะเบียนนี้'}
+                                </button>
+                              ) : (
+                                <button type="button" data-pm-save-local-primary className="pm-primary-btn w-full justify-center" onClick={handleCreateLocalProduct} disabled={!canSaveLocal}>บันทึกใช้ซ้ำ (ตะกร้านี้เท่านั้น)</button>
+                              ))}
                               <button type="button" className={`${cloudMode ? 'pm-primary-btn sm:col-span-2' : 'pm-secondary-btn'} w-full justify-center`} onClick={handleApplyQuickOrderName} disabled={!quickMapState.shortName.trim()}>แก้เฉพาะใบนี้ใบเดียว</button>
                             </div>
                             {!cloudMode && localSaveDisabledReason && (
                               <p className="mt-2 text-[11.5px] font-semibold leading-5 text-amber-800">{localSaveDisabledReason}</p>
+                            )}
+                            {!cloudMode && useRegistryDirectPrimary && (
+                              <p className="mt-2 text-[11.5px] font-medium leading-5 text-[#5d5a7a]">กดบันทึกแล้วชื่อนี้จะถูกใช้กับสินค้าแถวนี้ในทุกออเดอร์ถัดไป หากระบบจับผิดแถวให้เปิดด้านล่างเพื่อเปลี่ยนแถว</p>
                             )}
                           </div>
                         );
@@ -5392,10 +5525,24 @@
                     </div>
 
                     {/* Section 3: Advanced collapsible registry chooser & SKU/Qty confirmations */}
-                    {(quickMapState.row?.types || []).some(type => type === 'REVIEW_SKU' || type === 'UNMAPPED') && (
-                      <details className="rounded-2xl border border-[#ddd8f5] bg-white overflow-hidden">
-                        <summary className="cursor-pointer px-4 py-3 text-xs font-extrabold text-[#4535b8] bg-[#f7f4ff] hover:bg-[#efeaff] select-none">ผูกกับแถวทะเบียนเดิม (ขั้นสูง)</summary>
-                        <div className="p-3 space-y-3">
+                    {(quickMapState.row?.types || []).some(type => type === 'REVIEW_SKU' || type === 'UNMAPPED') && (() => {
+                      const chooserOrder = quickMapState.row?.order;
+                      const chooserItem = chooserOrder?.parsedItems?.[quickMapState.itemIndex];
+                      const chooserEvidence = (!cloudMode && chooserOrder && chooserItem && marketplaceCatalogIndex && registryIdentityApi)
+                        ? registryIdentityApi.resolve(marketplaceCatalogIndex, chooserOrder.platform, chooserItem)
+                        : null;
+                      const autoOpenChooser = chooserEvidence?.status === 'ambiguous';
+                      const isChooserOpen = reviewChooserExpanded === null ? Boolean(autoOpenChooser) : Boolean(reviewChooserExpanded);
+                      const isChooserBodyMounted = Boolean(isChooserOpen || quickMapState.selectedRegistryRowKey);
+                      const chooserSummary = chooserEvidence?.status === 'found'
+                        ? 'เปลี่ยนแถวทะเบียนที่ต้องการผูก (กรณีระบบจับไม่ตรง)'
+                        : chooserEvidence?.status === 'ambiguous'
+                        ? 'เลือกแถวทะเบียนที่ตรงกัน (พบหลายรายการ)'
+                        : 'ผูกกับแถวทะเบียนเดิม (ขั้นสูง)';
+                      return (
+                      <details key={`${quickMapState.row?.order?.id || ''}-${quickMapState.itemIndex}-${autoOpenChooser ? 'open' : 'closed'}`} open={isChooserOpen} onToggle={e => setReviewChooserExpanded(Boolean(e.currentTarget?.open))} className="rounded-2xl border border-[#ddd8f5] bg-white overflow-hidden">
+                        <summary className="cursor-pointer px-4 py-3 text-xs font-extrabold text-[#4535b8] bg-[#f7f4ff] hover:bg-[#efeaff] select-none">{chooserSummary}</summary>
+                        {isChooserBodyMounted && <div className="p-3 space-y-3">
                           {marketplaceCatalogIndex?.[quickMapState.row?.order?.platform]?.captureDate && (
                             <div data-pm-registry-evidence className="rounded-xl border border-[#e6e1f7] bg-[#faf9fe] p-3">
                               <div className="text-xs font-black text-[#25234a]">ตรวจ Seller SKU จากทะเบียน {quickMapState.row?.order?.platform}</div>
@@ -5488,9 +5635,10 @@
                               }))}>ล้างแถวที่เลือก</button>}
                             </div>
                           </div>
-                        </div>
+                        </div>}
                       </details>
-                    )}
+                      );
+                    })()}
 
                     {(quickMapState.row?.types || []).includes('REVIEW_SKU') && <label data-pm-review-confirm-sku className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 cursor-pointer"><input type="checkbox" className="mt-0.5 w-4 h-4" checked={reviewOverridesApi ? reviewOverridesApi.getReviewAcknowledgement(quickMapState.row?.order,'sku') : false} onChange={(e)=>handleSetReviewConfirmation('sku',e.target.checked)} /><span><span className="block text-xs font-black text-emerald-900">SKU ถูกต้อง</span><span className="block text-[11px] font-semibold text-emerald-800/80 mt-0.5">ติ๊กเมื่อเทียบกับใบจริงแล้ว ชื่อ/การจับคู่ถูกต้อง</span></span></label>}
 
@@ -6040,10 +6188,10 @@
                     ):ReviewDisplayOrders.length===0?(
                       <PMEmptyState icon="search" title="ไม่พบรายการที่ตรงกับตัวกรอง" body="ลองล้างคำค้นหา หรือเลือกสถานะ / แพลตฟอร์มอื่น" />
                     ):previewMode==='table'?(
-                      <div className="pm-card overflow-x-auto"><table className="pm-table min-w-[820px]"><thead><tr><th>Order / Platform</th><th>สถานะ</th><th className="text-center">Qty</th><th>ชื่อภายใน</th><th className="text-right">Action</th></tr></thead><tbody>{visibleReviewDisplayOrders.map(order=>{const flags=getReviewFlags(order);const row=exceptionRows.find(item=>item.order?.id===order.id);const skuSummary=order.conflictDetails?.[0]?.summary || '';return <tr key={order.id}><td><div className="font-mono text-xs font-bold text-[#25234a]">{order.tracking||order.orderId||order.id}</div><div data-pm-source-reference className="text-[11px] font-semibold text-[#7c7899] mt-1">{order.sourceFileName ? `${order.sourceFileName}${order.sourcePage ? ` • หน้า ${order.sourcePage}` : ''}` : '-'}</div><PMStatusPill tone={order.platform==='TIKTOK'?'dark':'orange'}>{order.platform==='TIKTOK'?'TikTok':'Shopee'}</PMStatusPill></td><td><div className="flex flex-wrap gap-1">{readySet.has(order)&&<PMStatusPill tone="green">พร้อมพิมพ์</PMStatusPill>}{flags.hasSkuReview&&<PMStatusPill tone="amber">ตรวจสอบ SKU</PMStatusPill>}{flags.hasQtyReview&&<PMStatusPill tone="red">ตรวจสอบ Qty</PMStatusPill>}{flags.hasUnmapped&&<PMStatusPill tone="slate">ยังไม่ตั้งชื่อ</PMStatusPill>}</div>{flags.hasSkuReview&&skuSummary&&<div className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[12px] font-semibold text-amber-900 break-words max-w-[300px]">{skuSummary}</div>}</td><td className="text-center font-black text-[#25234a]">{order.originalQty||(order.parsedItems||[]).reduce((sum,item)=>sum+(Number(item.qty)||0),0)||'-'}</td><td><div className="space-y-1">{(order.displayItems||[]).map((text,idx)=><div key={idx} className={`text-xs font-black ${text.includes('ตรวจสอบ')||text.includes('ยังไม่ตั้งชื่อ')?'text-red-700':'text-[#4535b8]'}`}>{text}</div>)}</div></td><td><div className="flex justify-end gap-1">{row&&<button data-pm-action="review-exception" className="pm-secondary-btn !min-h-[34px] !px-3 !text-[12px]" onClick={()=>handleReviewException(row)}>ตรวจรายการ</button>}</div></td></tr>})}</tbody></table></div>
+                      <div className="pm-card overflow-x-auto"><table className="pm-table min-w-[820px]"><thead><tr><th>Order / Platform</th><th>สถานะ</th><th className="text-center">Qty</th><th>ชื่อภายใน</th><th className="text-right">Action</th></tr></thead><tbody>{visibleReviewDisplayOrders.map(order=>{const flags=getReviewFlags(order);const row=exceptionRowByOrderId.get(order.id);const skuSummary=order.conflictDetails?.[0]?.summary || '';return <tr key={order.id}><td><div className="font-mono text-xs font-bold text-[#25234a]">{order.tracking||order.orderId||order.id}</div><div data-pm-source-reference className="text-[11px] font-semibold text-[#7c7899] mt-1">{order.sourceFileName ? `${order.sourceFileName}${order.sourcePage ? ` • หน้า ${order.sourcePage}` : ''}` : '-'}</div><PMStatusPill tone={order.platform==='TIKTOK'?'dark':'orange'}>{order.platform==='TIKTOK'?'TikTok':'Shopee'}</PMStatusPill></td><td><div className="flex flex-wrap gap-1">{readySet.has(order)&&<PMStatusPill tone="green">พร้อมพิมพ์</PMStatusPill>}{flags.hasSkuReview&&<PMStatusPill tone="amber">ตรวจสอบ SKU</PMStatusPill>}{flags.hasQtyReview&&<PMStatusPill tone="red">ตรวจสอบ Qty</PMStatusPill>}{flags.hasUnmapped&&<PMStatusPill tone="slate">ยังไม่ตั้งชื่อ</PMStatusPill>}</div>{flags.hasSkuReview&&skuSummary&&<div className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[12px] font-semibold text-amber-900 break-words max-w-[300px]">{skuSummary}</div>}</td><td className="text-center font-black text-[#25234a]">{order.originalQty||(order.parsedItems||[]).reduce((sum,item)=>sum+(Number(item.qty)||0),0)||'-'}</td><td><div className="space-y-1">{(order.displayItems||[]).map((text,idx)=><div key={idx} className={`text-xs font-black ${text.includes('ตรวจสอบ')||text.includes('ยังไม่ตั้งชื่อ')?'text-red-700':'text-[#4535b8]'}`}>{text}</div>)}</div></td><td><div className="flex justify-end gap-1">{row&&<button data-pm-action="review-exception" className="pm-secondary-btn !min-h-[34px] !px-3 !text-[12px]" onClick={()=>handleReviewException(row)}>ตรวจรายการ</button>}</div></td></tr>})}</tbody></table></div>
                     ):(
                       <div data-pm-review-preview="grid" data-pm-review-layout="hybrid-grid" className="pm-review-grid">
-                        {visibleReviewDisplayOrders.map((order,index)=>{const displayIndex=(reviewPage-1)*reviewPageSize+index;const flags=getReviewFlags(order);const row=exceptionRows.find(item=>item.order?.id===order.id);const skuSummary=order.conflictDetails?.[0]?.summary || '';const totalQty=order.originalQty||(order.parsedItems||[]).reduce((sum,item)=>sum+(Number(item.qty)||0),0)||'-';return <article key={order.id} data-pm-review-preview-item className="pm-card pm-review-grid-card">
+                        {visibleReviewDisplayOrders.map((order,index)=>{const displayIndex=(reviewPage-1)*reviewPageSize+index;const flags=getReviewFlags(order);const row=exceptionRowByOrderId.get(order.id);const skuSummary=order.conflictDetails?.[0]?.summary || '';const totalQty=order.originalQty||(order.parsedItems||[]).reduce((sum,item)=>sum+(Number(item.qty)||0),0)||'-';return <article key={order.id} data-pm-review-preview-item className="pm-card pm-review-grid-card">
                           <div className="p-4 flex items-start justify-between gap-3">
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-2"><PMStatusPill tone={order.platform==='TIKTOK'?'dark':'orange'}>{order.platform==='TIKTOK'?'TikTok':'Shopee'}</PMStatusPill><span className="text-[12.5px] font-semibold text-[#5c587a] tabular-nums">{displayIndex+1}/{ReviewDisplayOrders.length}</span></div>

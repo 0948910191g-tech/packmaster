@@ -197,17 +197,61 @@ test('matcher attaches conflictDetail for legacy_name_conflict (เด้งช�
   assert.equal(result.conflictDetail.candidates.length, 2);
 });
 
-test('matcher attaches conflictDetail for label_name_conflict (1 ลิตร vs 5L)', () => {
-  const index = makeShopeeIndex([], [{
+test('variant wins over title on both Shopee and TikTok, and matcher attaches conflictDetail when variant conflicts with shortName', () => {
+  const shopeeIndex = makeShopeeIndex([], [{
     id: 'local-alc-5l',
     platform: 'SHOPEE',
     productText: 'แอลกอฮอล์ ขนาด 1 ลิตร',
     variantText: 'ALC 95% 5L',
     sellerSku: '',
-    shortName: 'ALC 95% 5L'
+    shortName: 'ALC 95% 5L =1'
   }]);
+  const shopeeMatched = matcherApi.match(shopeeIndex, 'SHOPEE', {
+    text: 'แอลกอฮอล์ ขนาด 1 ลิตร ALC 95% 5L',
+    catalogPair: ['แอลกอฮอล์ ขนาด 1 ลิตร', 'ALC 95% 5L']
+  }, matcherApi.newAssignments(), identityApi);
+  assert.equal(shopeeMatched.status, 'matched');
+  assert.equal(shopeeMatched.rule.shortName, 'ALC 95% 5L =1');
 
-  const result = matcherApi.match(index, 'SHOPEE', {
+  const tiktokIdx = identityApi.buildIndex(registryApi.createEmptyStore(), registryApi);
+  tiktokIdx.TIKTOK.localProducts = [{
+    id: 'tt-local-5l',
+    platform: 'TIKTOK',
+    productText: 'แอลกอฮอล์ ขนาด 1 ลิตร',
+    variantText: 'ALC 95% 5L',
+    sellerSku: '',
+    shortName: 'ALC 95% 5L =1'
+  }];
+  const tiktokMatched = matcherApi.match(tiktokIdx, 'TIKTOK', {
+    text: 'แอลกอฮอล์ ขนาด 1 ลิตร | ALC 95% 5L'
+  }, matcherApi.newAssignments(), identityApi);
+  assert.equal(tiktokMatched.status, 'matched');
+  assert.equal(tiktokMatched.rule.shortName, 'ALC 95% 5L =1');
+
+  const tiktokMismatchIdx = identityApi.buildIndex(registryApi.createEmptyStore(), registryApi);
+  tiktokMismatchIdx.TIKTOK.localProducts = [{
+    id: 'tt-local-wrong',
+    platform: 'TIKTOK',
+    productText: 'แอลกอฮอล์ ขนาด 1 ลิตร',
+    variantText: 'ALC 95% 5L',
+    sellerSku: '',
+    shortName: 'ALC 95% 1L'
+  }];
+  const tiktokMismatch = matcherApi.match(tiktokMismatchIdx, 'TIKTOK', {
+    text: 'แอลกอฮอล์ ขนาด 1 ลิตร | ALC 95% 5L'
+  }, matcherApi.newAssignments(), identityApi);
+  assert.equal(tiktokMismatch.status, 'ambiguous');
+  assert.equal(tiktokMismatch.reason, 'label_name_conflict');
+
+  const mismatchIndex = makeShopeeIndex([], [{
+    id: 'local-alc-wrong',
+    platform: 'SHOPEE',
+    productText: 'แอลกอฮอล์ ขนาด 1 ลิตร',
+    variantText: 'ALC 95% 5L',
+    sellerSku: '',
+    shortName: 'ALC 95% 1L'
+  }]);
+  const result = matcherApi.match(mismatchIndex, 'SHOPEE', {
     text: 'แอลกอฮอล์ ขนาด 1 ลิตร ALC 95% 5L',
     catalogPair: ['แอลกอฮอล์ ขนาด 1 ลิตร', 'ALC 95% 5L']
   }, matcherApi.newAssignments(), identityApi);
@@ -215,8 +259,8 @@ test('matcher attaches conflictDetail for label_name_conflict (1 ลิตร vs
   assert.equal(result.status, 'ambiguous');
   assert.equal(result.reason, 'label_name_conflict');
   assert.ok(result.conflictDetail, 'conflictDetail must be attached');
-  assert.match(result.conflictDetail.summary, /1\s*ลิตร|1L/);
   assert.match(result.conflictDetail.summary, /5L|5\s*ลิตร/);
+  assert.match(result.conflictDetail.summary, /1L|1\s*ลิตร/);
 });
 
 test('Review table, cards, and modal render conflictDetail summary and one-click winner buttons', () => {
@@ -275,4 +319,137 @@ test('legacy_name_conflict between local_product and registry manual_alias expos
   // Guard: handleResolveSkuConflict must remove the conflicting alias via removeManualSkuAlias instead of renaming เด้งม่วง10
   assert.match(html, /const isLegacyConflict = conflictDetail\?\.reason === 'legacy_name_conflict';/);
   assert.match(html, /registryMatcherApi\.removeManualSkuAlias\(/);
+});
+
+test('label_name_conflict preserves localProductId and manual_alias metadata so Review modal can unbind instead of deadlocking', () => {
+  const localIndex = makeShopeeIndex([], [{
+    id: 'local-alc-5l',
+    platform: 'SHOPEE',
+    productText: 'ETHYL ALCOHOL 95% v/v FOOD GRADE แอลกอฮอล์เกรด อาหาร 95% v/v ไม่ผสมสารทำให้ขม 1ลิตร',
+    variantText: 'ALC 95% 5L',
+    sellerSku: '',
+    shortName: 'ALC 95% 1L =1'
+  }]);
+  const alcItem = {
+    text: 'ETHYL ALCOHOL 95% v/v FOOD GRADE แอลกอฮอล์เกรด อาหาร 95% v/v ไม่ผสมสารทำให้ขม 1ลิตร ALC 95% 5L',
+    catalogPair: ['ETHYL ALCOHOL 95% v/v FOOD GRADE แอลกอฮอล์เกรด อาหาร 95% v/v ไม่ผสมสารทำให้ขม 1ลิตร', 'ALC 95% 5L'],
+    qty: 1
+  };
+  const localRes = matcherApi.match(localIndex, 'SHOPEE', alcItem, matcherApi.newAssignments(), identityApi);
+  assert.equal(localRes.status, 'ambiguous');
+  assert.equal(localRes.reason, 'label_name_conflict');
+  assert.equal(localRes.conflictDetail.candidates[0].localProductId, 'local-alc-5l', 'local_product candidate must keep localProductId');
+
+  const regIndex = makeShopeeIndex([{
+    productId: 'p-alc',
+    productName: 'ETHYL ALCOHOL 95% 1ลิตร',
+    variants: [{ modelId: 'm-5l', variantName: 'ALC 95% 5L', sellerSku: 'ALC-5L' }]
+  }]);
+  const assignments = matcherApi.validateAssignments({
+    ...matcherApi.newAssignments(),
+    version: 2,
+    entries: [{
+      platform: 'SHOPEE',
+      identityType: 'seller_sku',
+      sellerSku: 'ALC-5L',
+      productId: 'p-alc',
+      modelId: 'm-5l',
+      variantName: 'ALC 95% 5L',
+      shortName: 'ALC 95% 1L =1',
+      manualSkuRegistryProductName: 'ETHYL ALCOHOL 95% 1ลิตร',
+      manualSkuAliases: [{
+        sellerSku: '',
+        productText: alcItem.catalogPair[0],
+        variantText: alcItem.catalogPair[1]
+      }]
+    }]
+  });
+  const regRes = matcherApi.match(regIndex, 'SHOPEE', alcItem, assignments, identityApi);
+  assert.equal(regRes.status, 'ambiguous');
+  assert.equal(regRes.reason, 'label_name_conflict');
+  assert.ok(regRes.conflictDetail.candidates[0].assignmentKey, 'manual_catalog_alias candidate must keep assignmentKey');
+  assert.ok(regRes.conflictDetail.candidates[0].aliasPair, 'manual_catalog_alias candidate must keep aliasPair');
+  assert.equal(regRes.conflictDetail.candidates[0].aliasPair.variantText, 'ALC 95% 5L');
+});
+
+test('Review modal keeps label_name_conflict actionable, shares binding detection, supports direct assignment unbind, and stays on the unbound item', () => {
+  const unbindSlice = html.slice(
+    html.indexOf('const handleUnbindReviewBinding ='),
+    html.indexOf('const getActiveReviewBindings =')
+  );
+  assert.doesNotMatch(unbindSlice, /advanceReviewItem\(/, 'unbinding must not close/skip the current item in the review modal');
+  assert.match(unbindSlice, /setQuickMapState\(/, 'unbinding must refresh quickMapState on the current item');
+  assert.match(unbindSlice, /kind === 'assignment'/, 'unbinding must support removing direct registry assignments');
+  assert.match(unbindSlice, /removeAssignment\(/, 'direct assignment unbind must call registryMatcherApi.removeAssignment');
+  assert.match(html, /getActiveReviewBindings\(activeOrder, activeItem, activeMatch\)\.length > 0/, 'hasUnbindableBinding must derive from the shared binding list');
+  assert.match(html, /activeMatch\?\.reason === 'label_name_conflict'/, 'localSaveDisabledReason must give specific guidance for label_name_conflict');
+  assert.doesNotMatch(html, /packmaster-registry-matcher\.js\?v=5429891/, 'matcher cache-bust query must be updated');
+});
+
+test('per-attribute variant-first rule handles TikTok Default/partial variants and removeAssignment unbinds direct seller_sku conflicts', () => {
+  const defaultIdx = identityApi.buildIndex(registryApi.createEmptyStore(), registryApi);
+  defaultIdx.TIKTOK.localProducts = [{
+    id: 'tt-default',
+    platform: 'TIKTOK',
+    productText: 'ALC 1ลิตร',
+    variantText: 'Default',
+    sellerSku: '',
+    shortName: 'ALC 95% 5L =1'
+  }];
+  const defaultRes = matcherApi.match(defaultIdx, 'TIKTOK', {
+    text: 'ALC 1ลิตร | Default'
+  }, matcherApi.newAssignments(), identityApi);
+  assert.equal(defaultRes.status, 'ambiguous');
+  assert.equal(defaultRes.reason, 'label_name_conflict');
+
+  const partialIdx = identityApi.buildIndex(registryApi.createEmptyStore(), registryApi);
+  partialIdx.TIKTOK.localProducts = [{
+    id: 'tt-partial-wrong',
+    platform: 'TIKTOK',
+    productText: 'ALC 1ลิตร',
+    variantText: 'สีชมพู',
+    sellerSku: '',
+    shortName: 'ALC 5L สีชมพู'
+  }];
+  const partialWrong = matcherApi.match(partialIdx, 'TIKTOK', {
+    text: 'ALC 1ลิตร | สีชมพู'
+  }, matcherApi.newAssignments(), identityApi);
+  assert.equal(partialWrong.status, 'ambiguous');
+  assert.equal(partialWrong.reason, 'label_name_conflict');
+
+  const spIdx = makeShopeeIndex([{
+    productId: 'p-alc',
+    productName: 'Alcohol 1L',
+    variants: [{ modelId: 'm-5l', variantName: '5L', sellerSku: 'ALC5' }]
+  }]);
+  const initialAssignments = matcherApi.validateAssignments({
+    ...matcherApi.newAssignments(),
+    version: 2,
+    entries: [{
+      platform: 'SHOPEE',
+      identityType: 'seller_sku',
+      sellerSku: 'ALC5',
+      productId: 'p-alc',
+      modelId: 'm-5l',
+      variantName: '5L',
+      shortName: 'ALC 1L'
+    }]
+  });
+  const directConflict = matcherApi.match(spIdx, 'SHOPEE', {
+    text: 'Alcohol 1L 5L',
+    catalogPair: ['Alcohol 1L', '5L'],
+    sellerSku: 'ALC5'
+  }, initialAssignments, identityApi);
+  assert.equal(directConflict.status, 'ambiguous');
+  assert.equal(directConflict.reason, 'label_name_conflict');
+  const aKey = directConflict.conflictDetail.candidates[0].assignmentKey;
+  assert.ok(aKey, 'direct seller_sku conflict must include assignmentKey');
+  const afterRemove = matcherApi.removeAssignment(initialAssignments, 'SHOPEE', aKey);
+  assert.equal(afterRemove.entries.length, 0);
+  const afterRes = matcherApi.match(spIdx, 'SHOPEE', {
+    text: 'Alcohol 1L 5L',
+    catalogPair: ['Alcohol 1L', '5L'],
+    sellerSku: 'ALC5'
+  }, afterRemove, identityApi);
+  assert.equal(afterRes.status, 'unmatched');
 });

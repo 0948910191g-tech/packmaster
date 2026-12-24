@@ -123,12 +123,32 @@
     return { schema: SCHEMA, version: entries.some(entry => entry.manualSkuAliases?.length) ? 2 : candidate.version, entries };
   }
 
+  const preparedAssignmentsCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+
   // Callers may retain this snapshot while the source assignment object is immutable.
   // The returned entries are validated copies and never alias the caller's array.
   function prepareAssignments(candidate) {
     const store = validateAssignments(candidate);
     const byKey = new Map(store.entries.map(entry => [assignmentKey(entry), entry]));
     return Object.freeze({ source: candidate, store, byKey });
+  }
+
+  function getPreparedAssignments(candidate) {
+    if (preparedAssignmentsCache && candidate && typeof candidate === 'object' && Array.isArray(candidate.entries)) {
+      const cached = preparedAssignmentsCache.get(candidate);
+      if (cached && cached.entriesRef === candidate.entries && cached.entriesLength === candidate.entries.length && cached.version === candidate.version) {
+        return cached.prepared;
+      }
+      const prepared = prepareAssignments(candidate);
+      preparedAssignmentsCache.set(candidate, {
+        prepared,
+        entriesRef: candidate.entries,
+        entriesLength: candidate.entries.length,
+        version: candidate.version
+      });
+      return prepared;
+    }
+    return prepareAssignments(candidate);
   }
 
   const evidenceKey = (platform, evidence) => {
@@ -370,12 +390,26 @@
     return validateAssignments({ ...store, version: 2, entries: nextEntries });
   }
 
-  function contradictsLabelDetail(item, shortName) {
+  function contradictsLabelDetail(item, shortName, platform, identityApi) {
     const key = value => normalizeMatchKey(value).normalize('NFC').replace(/ํ้า|้ํา/g, '้ำ');
-    const source = key(item.catalogPair?.[1] || item.text);
+    const isPlaceholderVariant = value => {
+      const trimmed = String(value || '').trim();
+      return !trimmed || /^(?:default|ค่าเริ่มต้น|-+)$/i.test(trimmed);
+    };
+    const pair = (platform && identityApi?.extractCatalogPair)
+      ? identityApi.extractCatalogPair(platform, item)
+      : item?.catalogPair;
+    const rawVariant = String(pair?.[1] || '').trim();
+    const hasVariant = !isPlaceholderVariant(rawVariant);
+    const variantKey = hasVariant ? key(rawVariant) : '';
+    const titleKey = key(pair?.[0] || item?.text || '');
     const name = key(shortName);
+    // Per-attribute variant-first rule (TikTok & Shopee):
+    // when a variant specifies an attribute (color, scent, formula, volume, pack),
+    // trust the variant; otherwise fall back to the product title.
     const different = patterns => {
-      const left = patterns.filter(re => re.test(source));
+      const variantHits = variantKey ? patterns.filter(re => re.test(variantKey)) : [];
+      const left = variantHits.length ? variantHits : patterns.filter(re => re.test(titleKey));
       const right = patterns.filter(re => re.test(name));
       return left.length === 1 && right.length === 1 && left[0] !== right[0];
     };
@@ -388,15 +422,10 @@
     if (different([/ไม่มีน้ำหอม/, /(?<!ไม่)มีน้ำหอม/])) {
       return `สูตรน้ำหอมบนป้ายไม่ตรงกับชื่อที่ตั้ง ("${shortName}")`;
     }
-    // If the printed title and variant give different volumes, require human review.
     const litres = text => [...text.matchAll(/(\d+(?:\.\d+)?)(?:ลิตร|L(?![A-Z]))/g)].map(m => Number(m[1]));
-    const volumes = new Set(litres(key(item.text)));
+    const variantVols = variantKey ? litres(variantKey) : [];
+    const volumes = new Set(variantVols.length ? variantVols : litres(titleKey));
     if (volumes.size > 1) {
-      const titleVols = item.catalogPair?.[0] ? litres(key(item.catalogPair[0])) : [];
-      const variantVols = item.catalogPair?.[1] ? litres(key(item.catalogPair[1])) : [];
-      if (titleVols.length > 0 && variantVols.length > 0 && titleVols[0] !== variantVols[0]) {
-        return `ข้อความบนป้ายขัดกันเอง: หัวข้อ ${titleVols[0]} ลิตร แต่ตัวเลือก ${variantVols[0]}L`;
-      }
       return `ปริมาตรบนป้ายขัดกันเอง: ${[...volumes].map(v => `${v}L`).join(' vs ')}`;
     }
     const nameVols = litres(name);
@@ -407,9 +436,7 @@
       const values = [...text.matchAll(/(\d+)ห่อ(?:แถม(\d+))?/g)];
       return values.length === 1 ? Number(values[0][1]) + Number(values[0][2] || 0) : null;
     };
-    // A variant can be just a scent. Use an explicit pack count in the
-    // title only when the variant does not already specify its own size.
-    const count = source.includes('ห่อ') ? packs(source) : packs(key(item.catalogPair?.[0] || ''));
+    const count = (variantKey && variantKey.includes('ห่อ')) ? packs(variantKey) : packs(titleKey);
     const shorthand = name.match(/^(?:เด้งม่วง|เด้งชม(?:พู)?|ม่วง|ชม(?:พู)?|HOYAVALUE)([1-9]\d*)$/);
     const expected = shorthand ? Number(shorthand[1]) : packs(name);
     if (count !== null && expected !== null && count !== expected) {
@@ -418,8 +445,8 @@
     return null;
   }
 
-  function contradictsLabel(item, shortName) {
-    return Boolean(contradictsLabelDetail(item, shortName));
+  function contradictsLabel(item, shortName, platform, identityApi) {
+    return Boolean(contradictsLabelDetail(item, shortName, platform, identityApi));
   }
 
   function formatConflictReason(input) {
@@ -499,7 +526,7 @@
 
   // Compare exact saved names only. A missing trailing unit is safe when
   // the same single pack count is printed on the source row.
-  function equivalentShopeeNames(item, current, legacy) {
+  function equivalentShopeeNames(item, current, legacy, identityApi) {
     const a = normalizeMatchKey(current), b = normalizeMatchKey(legacy);
     if (a === b) return true;
     // Only recognize glove abbreviations when both saved names independently
@@ -523,7 +550,8 @@
     if (!count || /แถม|\+|หรือ/.test(label)) return false;
     const packs = [...label.matchAll(/(\d+)ห่อ/g)];
     return packs.length === 1 && packs[0][1] === count &&
-      !contradictsLabel(item, legacy);
+      !contradictsLabel(item, current, 'SHOPEE', identityApi) &&
+      !contradictsLabel(item, legacy, 'SHOPEE', identityApi);
   }
 
   function findPreSplitShopeeMatches(index, item, assignments, identityApi, prepared) {
@@ -559,8 +587,11 @@
   }
 
   function match(index, platform, item, assignments, identityApi, prepared) {
-    const current = matchExact(index, platform, item, assignments, identityApi, prepared);
-    if (platform !== 'SHOPEE' || !item?.text || !identityApi?.resolve) return current;
+    const activePrepared = prepared && prepared.source === assignments
+      ? prepared
+      : getPreparedAssignments(assignments);
+    const current = matchExact(index, platform, item, assignments, identityApi, activePrepared);
+    if (!item?.text || !identityApi?.resolve) return current;
     const conflict = (reason, detailOpts = {}) => ({
       status: 'ambiguous',
       reason,
@@ -579,64 +610,66 @@
       };
     };
     let selected = current;
-    const canRetryLegacy = (current.reason === 'catalog_text_not_found' ||
-        current.reason === 'manual_alias_catalog_pair_mismatch' ||
-        current.status === 'matched') &&
-      !identityApi.extractSellerSku?.(platform, item);
-    // Only retry an absent catalog key. Never override identity or assignment errors.
-    if (item.legacyRowText && typeof item.legacyRowText === 'string' &&
-        canRetryLegacy && sameRowContent(item.legacyRowText, item.text)) {
-      const legacy = matchExact(index, platform, { text: item.legacyRowText }, assignments, identityApi, prepared);
-      if (legacy.status === 'ambiguous') return conflict('legacy_identity_conflict', {
-        summary: legacy.conflictDetail?.summary || undefined,
-        candidates: legacy.conflictDetail?.candidates || []
-      });
-      if (legacy.status === 'matched' && ['local_product_exact_verified', 'registry_manual_alias_exact_verified'].includes(legacy.reason)) {
-        if (current.status === 'matched') {
-          if (!equivalentShopeeNames(item, current.rule.shortName, legacy.rule.shortName)) {
-            return conflict('legacy_name_conflict', {
-              candidates: [
-                toCandidate(current, 'current'),
-                toCandidate(legacy, 'legacy', { legacyRowText: item.legacyRowText })
-              ]
-            });
-          }
-        } else selected = { ...legacy, legacyRowMatch: true };
-      }
-    }
-    // Recover pre-column-split single-string Shopee entries when catalogPair matches exact row content.
-    if (canRetryLegacy && Array.isArray(item.catalogPair) && item.catalogPair[0]) {
-      const { matched: preSplit, ambiguous: preSplitAmbiguous } = findPreSplitShopeeMatches(index, item, assignments, identityApi, prepared);
-      if (preSplitAmbiguous) {
-        return conflict(preSplitAmbiguous.reason || 'legacy_identity_conflict', {
-          summary: preSplitAmbiguous.conflictDetail?.summary || undefined,
-          candidates: preSplitAmbiguous.conflictDetail?.candidates || []
+    if (platform === 'SHOPEE') {
+      const canRetryLegacy = (current.reason === 'catalog_text_not_found' ||
+          current.reason === 'manual_alias_catalog_pair_mismatch' ||
+          current.status === 'matched') &&
+        !identityApi.extractSellerSku?.(platform, item);
+      // Only retry an absent catalog key. Never override identity or assignment errors.
+      if (item.legacyRowText && typeof item.legacyRowText === 'string' &&
+          canRetryLegacy && sameRowContent(item.legacyRowText, item.text)) {
+        const legacy = matchExact(index, platform, { text: item.legacyRowText }, assignments, identityApi, activePrepared);
+        if (legacy.status === 'ambiguous') return conflict('legacy_identity_conflict', {
+          summary: legacy.conflictDetail?.summary || undefined,
+          candidates: legacy.conflictDetail?.candidates || []
         });
-      }
-      if (preSplit.length > 0) {
-        const pool = selected.status === 'matched' ? [selected, ...preSplit] : preSplit;
-        const distinct = [];
-        for (const entry of pool) {
-          if (!distinct.some(prev => equivalentShopeeNames(item, prev.rule.shortName, entry.rule.shortName))) {
-            distinct.push(entry);
-          }
+        if (legacy.status === 'matched' && ['local_product_exact_verified', 'registry_manual_alias_exact_verified'].includes(legacy.reason)) {
+          if (current.status === 'matched') {
+            if (!equivalentShopeeNames(item, current.rule.shortName, legacy.rule.shortName, identityApi)) {
+              return conflict('legacy_name_conflict', {
+                candidates: [
+                  toCandidate(current, 'current'),
+                  toCandidate(legacy, 'legacy', { legacyRowText: item.legacyRowText })
+                ]
+              });
+            }
+          } else selected = { ...legacy, legacyRowMatch: true };
         }
-        if (distinct.length > 1) {
-          return conflict('legacy_name_conflict', {
-            candidates: pool.map(entry => toCandidate(entry, entry === selected ? 'current' : 'legacy'))
+      }
+      // Recover pre-column-split single-string Shopee entries when catalogPair matches exact row content.
+      if (canRetryLegacy && Array.isArray(item.catalogPair) && item.catalogPair[0]) {
+        const { matched: preSplit, ambiguous: preSplitAmbiguous } = findPreSplitShopeeMatches(index, item, assignments, identityApi, activePrepared);
+        if (preSplitAmbiguous) {
+          return conflict(preSplitAmbiguous.reason || 'legacy_identity_conflict', {
+            summary: preSplitAmbiguous.conflictDetail?.summary || undefined,
+            candidates: preSplitAmbiguous.conflictDetail?.candidates || []
           });
         }
-        if (selected.status !== 'matched') {
-          selected = preSplit[0];
+        if (preSplit.length > 0) {
+          const pool = selected.status === 'matched' ? [selected, ...preSplit] : preSplit;
+          const distinct = [];
+          for (const entry of pool) {
+            if (!distinct.some(prev => equivalentShopeeNames(item, prev.rule.shortName, entry.rule.shortName, identityApi))) {
+              distinct.push(entry);
+            }
+          }
+          if (distinct.length > 1) {
+            return conflict('legacy_name_conflict', {
+              candidates: pool.map(entry => toCandidate(entry, entry === selected ? 'current' : 'legacy'))
+            });
+          }
+          if (selected.status !== 'matched') {
+            selected = preSplit[0];
+          }
         }
       }
     }
-    if (selected.status === 'matched') {
-      const labelReason = contradictsLabelDetail(item, selected.rule.shortName);
+    if (selected.status === 'matched' && (platform === 'SHOPEE' || platform === 'TIKTOK')) {
+      const labelReason = contradictsLabelDetail(item, selected.rule.shortName, platform, identityApi);
       if (labelReason) {
         return conflict('label_name_conflict', {
           summary: labelReason,
-          candidates: [{ shortName: selected.rule.shortName, source: selected.identityType || 'matched' }]
+          candidates: [toCandidate(selected, selected.identityType || 'matched')]
         });
       }
     }
@@ -812,7 +845,7 @@
       const ownEllipsisRowText = !exactRowText && aliasCatalogEvidence?.status === 'found' &&
         aliasCatalogEvidence.reason === 'ellipsis_catalog_match' &&
         normalizeCatalogPart(sourcePair[1] || '') === normalizeCatalogPart(aliasCatalogEvidence.candidate.variantName || '') &&
-        !contradictsLabel(item, (aliasEntries.find(entry => reachesAliasRow(entry) && titleMatches(entry)) || {}).shortName || '');
+        !contradictsLabel(item, (aliasEntries.find(entry => reachesAliasRow(entry) && titleMatches(entry)) || {}).shortName || '', platform, identityApi);
       const exactAliasRow = (exactRowText || ownEllipsisRowText)
         ? aliasEntries.find(entry => reachesAliasRow(entry) && titleMatches(entry) &&
             entry.manualSkuAliases.some(pair => normalizeSku(pair.sellerSku) === normalizeSku(sourceSku)))
@@ -1090,6 +1123,18 @@
     };
   }
 
+  function removeAssignment(current, platform, targetAssignmentKey) {
+    if (!PLATFORMS.has(platform)) throw new Error(`Unsupported platform: ${platform}`);
+    const store = validateAssignments(current);
+    const targetKey = String(targetAssignmentKey || '').trim();
+    if (!targetKey) throw new Error('Assignment key is required');
+    const nextEntries = store.entries.filter(entry => !(entry.platform === platform && assignmentKey(entry) === targetKey));
+    if (nextEntries.length === store.entries.length) {
+      throw new Error('Registry assignment entry not found');
+    }
+    return validateAssignments({ ...store, version: 2, entries: nextEntries });
+  }
+
   return {
     SCHEMA,
     LOCAL_ASSIGNMENTS_KEY,
@@ -1098,6 +1143,7 @@
     prepareAssignments,
     makeAssignment,
     upsertAssignment,
+    removeAssignment,
     canonicalEvidence,
     saveConfirmedAssignment,
     upsertManualSkuAlias,

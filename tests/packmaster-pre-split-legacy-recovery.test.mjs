@@ -154,7 +154,7 @@ test('does NOT match unrelated text with different row content', () => {
   assert.notEqual(matcherApi.match(index, 'SHOPEE', otherPdf, matcherApi.newAssignments(), identityApi).status, 'matched');
 });
 
-test('still blocks contradictory specs (1 ลิตร vs 5L) and wrong bindings (สีชมพู 10 ห่อ between เด้งชม10 and เด้งม่วง10)', () => {
+test('variant overrides title (1 ลิตร vs 5L) while still blocking mismatched variant specs and wrong bindings (สีชมพู 10 ห่อ between เด้งชม10 and เด้งม่วง10)', () => {
   const volIndex = makeCatalog([], [{
     id: 'local-alc',
     platform: 'SHOPEE',
@@ -163,14 +163,29 @@ test('still blocks contradictory specs (1 ลิตร vs 5L) and wrong bindings
     sellerSku: '',
     shortName: 'ALC 95% 5L'
   }]);
-  const volRes = matcherApi.match(volIndex, 'SHOPEE', {
+  const volMatched = matcherApi.match(volIndex, 'SHOPEE', {
+    text: 'แอลกอฮอล์ ขนาด 1 ลิตร ALC 95% 5L',
+    catalogPair: ['แอลกอฮอล์ ขนาด 1 ลิตร', 'ALC 95% 5L']
+  }, matcherApi.newAssignments(), identityApi);
+  assert.equal(volMatched.status, 'matched');
+  assert.equal(volMatched.rule.shortName, 'ALC 95% 5L');
+
+  const wrongVolIndex = makeCatalog([], [{
+    id: 'local-alc-wrong',
+    platform: 'SHOPEE',
+    productText: 'แอลกอฮอล์ ALC 95% 5L ขนาด 1 ลิตร',
+    variantText: '',
+    sellerSku: '',
+    shortName: 'ALC 95% 1L'
+  }]);
+  const volRes = matcherApi.match(wrongVolIndex, 'SHOPEE', {
     text: 'แอลกอฮอล์ ขนาด 1 ลิตร ALC 95% 5L',
     catalogPair: ['แอลกอฮอล์ ขนาด 1 ลิตร', 'ALC 95% 5L']
   }, matcherApi.newAssignments(), identityApi);
   assert.equal(volRes.status, 'ambiguous');
   assert.equal(volRes.reason, 'label_name_conflict');
-  assert.match(volRes.conflictDetail.summary, /1\s*ลิตร|1L/);
   assert.match(volRes.conflictDetail.summary, /5L|5\s*ลิตร/);
+  assert.match(volRes.conflictDetail.summary, /1L|1\s*ลิตร/);
 
   const conflictIndex = makeCatalog([{
     productId: 'p-purple10',
